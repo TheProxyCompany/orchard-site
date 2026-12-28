@@ -1,452 +1,15 @@
-import { useState, useEffect } from "preact/hooks";
+import { useState, useEffect, useMemo } from "preact/hooks";
 import type { ChartData, ChartOptions } from "chart.js";
 import ChartCard from "../components/ChartCard";
 import { summarizeBenchmarkRun } from "../lib/analytics";
 import { createBaseChartOptions, releaseMarkersPlugin, type ReleaseMarker } from "../lib/chart";
 import { clamp, formatMonthDayTime, formatPercent, cx } from "../lib/format";
-import type { BenchmarkAggregate, BenchmarksTabData } from "../types";
+import type { BenchmarkRun, BenchmarksTabData } from "../types";
+import { extractModelId, modelMatchesFilters } from "../lib/models";
+import { type PerformanceTarget, buildBenchmarkSnapshotSummary, derivePerformanceDeviceCoverage, deviceLabel,
+  formatEvalName, isPrimaryQualityRun, representativeModels, overview, OVERVIEW_MAX_PROMPT_LENGTH } from "../lib/benchmark-summary";
 
-type BenchmarksProps = {
-  data: BenchmarksTabData;
-  days?: number;
-  setDays?: (days: number) => void;
-};
-
-type ModelTarget = {
-  id: string;
-  family: string;
-  version: string;
-  size: string;
-  variant?: string;
-  name: string;
-  shortName: string;
-  color: string;
-};
-
-type PerformanceTarget = {
-  id: string;
-  name: string;
-  color: string;
-};
-
-type TargetSummary = {
-  run: BenchmarksTabData["runs"][number];
-  targetName: string;
-  aggregates: BenchmarkAggregate[];
-  summary: ReturnType<typeof summarizeBenchmarkRun>;
-};
-
-type DeviceCoverage = {
-  device: string;
-  runCount: number;
-  pointCount: number;
-  targetCount: number;
-  latestTimestamp: string;
-};
-
-const KNOWN_MODELS: Record<string, Omit<ModelTarget, "id">> = {
-  "google/gemma-3-27b-it": {
-    family: "Gemma",
-    version: "3",
-    size: "27B",
-    name: "Gemma 3 27B",
-    shortName: "Gemma 3 27B",
-    color: "#d4a853",
-  },
-  "google/gemma-4-E4B-it": {
-    family: "Gemma",
-    version: "4",
-    size: "E4B",
-    name: "Gemma 4 E4B",
-    shortName: "Gemma 4 E4B",
-    color: "#f97316",
-  },
-  "google/gemma-4-26B-A4B-it": {
-    family: "Gemma",
-    version: "4",
-    size: "26B",
-    variant: "A4B",
-    name: "Gemma 4 26B A4B",
-    shortName: "Gemma 4 26B",
-    color: "#ec4899",
-  },
-  "google/gemma-4-31B-it": {
-    family: "Gemma",
-    version: "4",
-    size: "31B",
-    name: "Gemma 4 31B",
-    shortName: "Gemma 4 31B",
-    color: "#14b8a6",
-  },
-  "meta-llama/Llama-3.1-8B-Instruct": {
-    family: "Llama",
-    version: "3.1",
-    size: "8B",
-    name: "Llama 3.1 8B",
-    shortName: "Llama 3.1 8B",
-    color: "#818cf8",
-  },
-  "Qwen/Qwen3.5-27B": {
-    family: "Qwen",
-    version: "3.5",
-    size: "27B",
-    name: "Qwen 3.5 27B",
-    shortName: "Qwen 3.5 27B",
-    color: "#8b5cf6",
-  },
-  "Qwen/Qwen3.6-35B-A3B": {
-    family: "Qwen",
-    version: "3.6",
-    size: "35B",
-    variant: "A3B",
-    name: "Qwen 3.6 35B A3B",
-    shortName: "Qwen 3.6",
-    color: "#a855f7",
-  },
-  "Qwen/Qwen3.6-35B-A3B-Instruct": {
-    family: "Qwen",
-    version: "3.6",
-    size: "35B",
-    variant: "A3B Instruct",
-    name: "Qwen 3.6 35B A3B Instruct",
-    shortName: "Qwen 3.6",
-    color: "#a855f7",
-  },
-  "Qwen/Qwen3.6-4B": {
-    family: "Qwen",
-    version: "3.6",
-    size: "4B",
-    name: "Qwen 3.6 4B",
-    shortName: "Qwen 3.6 4B",
-    color: "#7c3aed",
-  },
-  "moondream/moondream3-preview": {
-    family: "Moondream",
-    version: "3",
-    size: "preview",
-    name: "Moondream 3",
-    shortName: "Moondream 3",
-    color: "#4ade80",
-  },
-};
-
-const AUTO_COLORS = ["#f97316", "#ec4899", "#14b8a6", "#6366f1", "#f43f5e", "#a855f7", "#06b6d4"];
 const RELEASE_CHART_PLUGINS = [releaseMarkersPlugin];
-const PRIMARY_QUALITY_TARGET = "orchard_native";
-
-const DEFAULT_MODEL_BY_FAMILY: Record<string, string> = {
-  Gemma: "google/gemma-4-26B-A4B-it",
-  Llama: "meta-llama/Llama-3.1-8B-Instruct",
-  Qwen: "Qwen/Qwen3.6-35B-A3B",
-  Moondream: "moondream/moondream3-preview",
-};
-
-function titleCase(value: string): string {
-  return value
-    .split(/[\s_-]+/)
-    .filter(Boolean)
-    .map((part) => `${part[0]?.toUpperCase() ?? ""}${part.slice(1)}`)
-    .join(" ");
-}
-
-function deriveUnknownModel(id: string, autoColorIdx: number): ModelTarget {
-  const tail = id.split("/").pop() ?? id;
-  const family = titleCase(tail.split("-")[0] ?? tail);
-  return {
-    id,
-    family,
-    version: "unknown",
-    size: "unknown",
-    name: tail,
-    shortName: family,
-    color: AUTO_COLORS[autoColorIdx % AUTO_COLORS.length],
-  };
-}
-
-function deriveModelTargets(runs: BenchmarksTabData["runs"]): ModelTarget[] {
-  const seen = new Set<string>();
-  for (const run of runs) {
-    const name = run.metadata?.benchmark_name;
-    if (typeof name !== "string") continue;
-    for (const segment of name.split(" - ")) {
-      const trimmed = segment.trim();
-      if (trimmed.includes("/")) seen.add(trimmed);
-    }
-  }
-  const targets: ModelTarget[] = [];
-  let autoColorIdx = 0;
-  for (const id of seen) {
-    const known = KNOWN_MODELS[id];
-    if (known) {
-      targets.push({ id, ...known });
-    } else {
-      targets.push(deriveUnknownModel(id, autoColorIdx++));
-    }
-  }
-  // Stable order: known models first (in KNOWN_MODELS insertion order), then unknowns alphabetically
-  const knownOrder = Object.keys(KNOWN_MODELS);
-  targets.sort((a, b) => {
-    const ai = knownOrder.indexOf(a.id);
-    const bi = knownOrder.indexOf(b.id);
-    if (ai !== -1 && bi !== -1) return ai - bi;
-    if (ai !== -1) return -1;
-    if (bi !== -1) return 1;
-    return a.id.localeCompare(b.id);
-  });
-  return targets;
-}
-
-function modelMatchesFilters(
-  model: ModelTarget,
-  filters: { family: string | null; version: string | null; size: string | null; variant: string | null },
-): boolean {
-  if (filters.family && model.family !== filters.family) return false;
-  if (filters.version && model.version !== filters.version) return false;
-  if (filters.size && model.size !== filters.size) return false;
-  if (filters.variant && (model.variant ?? "Base") !== filters.variant) return false;
-  return true;
-}
-
-function runHardwareMetadata(run: BenchmarksTabData["runs"][number]): Record<string, unknown> {
-  const extra = run.metadata.extra_metadata;
-  if (extra && typeof extra === "object" && !Array.isArray(extra)) {
-    const hardware = (extra as Record<string, unknown>).hardware;
-    if (hardware && typeof hardware === "object" && !Array.isArray(hardware)) {
-      return hardware as Record<string, unknown>;
-    }
-  }
-  const firstMetric = run.systemMetrics.find((metric) => Object.keys(metric).length > 0);
-  if (firstMetric && "metrics" in firstMetric && typeof firstMetric.metrics === "object" && !Array.isArray(firstMetric.metrics)) {
-    return firstMetric.metrics as Record<string, unknown>;
-  }
-  return firstMetric ?? {};
-}
-
-function deviceLabel(run: BenchmarksTabData["runs"][number]): string {
-  const extra = run.metadata.extra_metadata;
-  if (extra && typeof extra === "object" && !Array.isArray(extra)) {
-    const label = (extra as Record<string, unknown>).device_label;
-    if (typeof label === "string" && label.trim()) return normalizeDeviceLabel(label.trim());
-  }
-
-  const hardware = runHardwareMetadata(run);
-  const model = typeof hardware.model_name === "string"
-    ? hardware.model_name
-    : typeof hardware.hardware_model === "string"
-      ? hardware.hardware_model
-      : null;
-  const chip = typeof hardware.chip === "string"
-    ? hardware.chip
-    : typeof hardware.hardware_chip === "string"
-      ? hardware.hardware_chip
-      : null;
-  if (model && chip) return normalizeDeviceLabel(`${model} ${chip}`);
-  return normalizeDeviceLabel(run.device || "Unknown device");
-}
-
-function normalizeDeviceLabel(label: string): string {
-  const withoutMemory = label
-    .replace(/\((Apple [^,()]+),\s*\d+GB\)/, "$1")
-    .replace(/,\s*\d+GB\)/, ")")
-    .replace(/\s*\(([^)]+)\)/, " $1")
-    .replace(/\bApple\s+/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
-  return withoutMemory || "Unknown device";
-}
-
-const KNOWN_PERFORMANCE_TARGETS: Record<string, Omit<PerformanceTarget, "id">> = {
-  orchard_native: { name: "Orchard", color: "#d4a853" },
-  llama_cpp_native: { name: "llama.cpp", color: "#818cf8" },
-  mlx_native: { name: "MLX", color: "#4ade80" },
-  omlx: { name: "oMLX", color: "#38bdf8" },
-  aphrodite: { name: "Aphrodite", color: "#f97316" },
-  vllm_metal: { name: "vLLM Metal", color: "#a78bfa" },
-  vmlx_native: { name: "vMLX", color: "#f472b6" },
-  ollama_native: { name: "Ollama", color: "#22c55e" },
-  openrouter: { name: "OpenRouter", color: "#facc15" },
-};
-
-const PERFORMANCE_TARGET_ORDER = Object.keys(KNOWN_PERFORMANCE_TARGETS);
-const AUTO_TARGET_COLORS = ["#06b6d4", "#fb7185", "#84cc16", "#c084fc", "#2dd4bf", "#f59e0b"];
-const OVERVIEW_MAX_PROMPT_LENGTH = 512;
-
-const EVAL_ORDER = [
-  "mmlu_pro",
-  "bfcl",
-  "ruler",
-  "mt_bench_101",
-  "mcp_bench",
-  "json_schema_bench",
-  "docvqa",
-  "chartqa",
-  "refcoco_m",
-];
-
-const EVAL_LABELS: Record<string, string> = {
-  mmlu_pro: "MMLU-Pro",
-  bfcl: "BFCL",
-  ruler: "RULER",
-  mt_bench_101: "MT-Bench-101",
-  mcp_bench: "MCP-Bench",
-  json_schema_bench: "JSONSchemaBench",
-  docvqa: "DocVQA",
-  chartqa: "ChartQA",
-  refcoco_m: "RefCOCO-m",
-  grid_sweep: "Grid Sweep",
-};
-
-function formatEvalName(evalName: string): string {
-  if (EVAL_LABELS[evalName]) {
-    return EVAL_LABELS[evalName];
-  }
-  return evalName
-    .split(/[_-]+/)
-    .filter(Boolean)
-    .map((part) => (part.length <= 3 ? part.toUpperCase() : `${part[0]?.toUpperCase() ?? ""}${part.slice(1)}`))
-    .join(" ");
-}
-
-function extractModelId(run: BenchmarksTabData["runs"][number], targets: ModelTarget[]): string | null {
-  const benchmarkName = run.metadata?.benchmark_name;
-  if (typeof benchmarkName !== "string") return null;
-  for (const target of targets) {
-    if (benchmarkName.includes(target.id)) return target.id;
-  }
-  return null;
-}
-
-function extractModel(run: BenchmarksTabData["runs"][number], targets: ModelTarget[]): ModelTarget | null {
-  const id = extractModelId(run, targets);
-  return id ? targets.find((target) => target.id === id) ?? null : null;
-}
-
-function runTargets(run: BenchmarksTabData["runs"][number]): string[] {
-  if (run.targets && run.targets.length > 0) return run.targets;
-
-  const metricTargets = run.systemMetrics
-    .map((metric) => metric.target_name)
-    .filter((target): target is string => typeof target === "string" && target.length > 0);
-  if (metricTargets.length > 0) return metricTargets;
-
-  const match = run.runName.match(/_on_([A-Za-z0-9_]+)$/);
-  return match ? [match[1]] : [];
-}
-
-function isPrimaryQualityRun(run: BenchmarksTabData["runs"][number]): boolean {
-  return runTargets(run).includes(PRIMARY_QUALITY_TARGET);
-}
-
-function representativeModels(targets: ModelTarget[], runs: BenchmarksTabData["runs"]): ModelTarget[] {
-  const gridSweepModelIds = new Set(
-    runs
-      .filter((run) => run.evalName === "grid_sweep")
-      .map((run) => extractModelId(run, targets))
-      .filter((id): id is string => id !== null),
-  );
-  const byFamily = new Map<string, ModelTarget[]>();
-  for (const target of targets) {
-    if (!gridSweepModelIds.has(target.id)) continue;
-    const familyTargets = byFamily.get(target.family) ?? [];
-    familyTargets.push(target);
-    byFamily.set(target.family, familyTargets);
-  }
-
-  const representatives: ModelTarget[] = [];
-  for (const [family, familyTargets] of byFamily.entries()) {
-    const preferredId = DEFAULT_MODEL_BY_FAMILY[family];
-    representatives.push(familyTargets.find((target) => target.id === preferredId) ?? familyTargets[0]);
-  }
-  return representatives;
-}
-
-function formatTargetName(targetName: string): string {
-  return titleCase(targetName.replace(/_native$/, "").replace(/_/g, " "));
-}
-
-function derivePerformanceTargets(targetSummaries: TargetSummary[]): PerformanceTarget[] {
-  const targetIds = new Set<string>();
-  for (const item of targetSummaries) {
-    if (item.run.evalName !== "grid_sweep") continue;
-    if (item.summary.throughput === null && item.summary.ttftMs === null) continue;
-    targetIds.add(item.targetName);
-  }
-
-  return Array.from(targetIds)
-    .sort((a, b) => {
-      const ai = PERFORMANCE_TARGET_ORDER.indexOf(a);
-      const bi = PERFORMANCE_TARGET_ORDER.indexOf(b);
-      if (ai !== -1 && bi !== -1) return ai - bi;
-      if (ai !== -1) return -1;
-      if (bi !== -1) return 1;
-      return a.localeCompare(b);
-    })
-    .map((id, index) => {
-      const known = KNOWN_PERFORMANCE_TARGETS[id];
-      return {
-        id,
-        name: known?.name ?? formatTargetName(id),
-        color: known?.color ?? AUTO_TARGET_COLORS[index % AUTO_TARGET_COLORS.length],
-      };
-    });
-}
-
-function timestampMs(timestamp: string): number {
-  const parsed = Date.parse(timestamp);
-  return Number.isFinite(parsed) ? parsed : 0;
-}
-
-function derivePerformanceDeviceCoverage(
-  targetSummaries: TargetSummary[],
-  eligibleRunIds: Set<number>,
-  performanceTargetIds: Set<string>,
-): DeviceCoverage[] {
-  const coverage = new Map<string, {
-    runIds: Set<number>;
-    pointCount: number;
-    targetIds: Set<string>;
-    latestTimestamp: string;
-  }>();
-
-  for (const item of targetSummaries) {
-    if (!eligibleRunIds.has(item.run.id)) continue;
-    if (item.run.evalName !== "grid_sweep") continue;
-    if (!performanceTargetIds.has(item.targetName)) continue;
-    if (item.summary.throughput === null && item.summary.ttftMs === null) continue;
-
-    const device = deviceLabel(item.run);
-    const current = coverage.get(device) ?? {
-      runIds: new Set<number>(),
-      pointCount: 0,
-      targetIds: new Set<string>(),
-      latestTimestamp: item.run.timestamp,
-    };
-    current.runIds.add(item.run.id);
-    current.pointCount += 1;
-    current.targetIds.add(item.targetName);
-    if (timestampMs(item.run.timestamp) > timestampMs(current.latestTimestamp)) {
-      current.latestTimestamp = item.run.timestamp;
-    }
-    coverage.set(device, current);
-  }
-
-  return Array.from(coverage.entries())
-    .map(([device, value]) => ({
-      device,
-      runCount: value.runIds.size,
-      pointCount: value.pointCount,
-      targetCount: value.targetIds.size,
-      latestTimestamp: value.latestTimestamp,
-    }))
-    .sort((a, b) =>
-      b.targetCount - a.targetCount ||
-      b.runCount - a.runCount ||
-      b.pointCount - a.pointCount ||
-      timestampMs(b.latestTimestamp) - timestampMs(a.latestTimestamp) ||
-      a.device.localeCompare(b.device),
-    );
-}
-
 function getScoreSurfaceStyle(score: number) {
   const hue = clamp(score, 0, 100) * 1.2;
   return {
@@ -459,25 +22,6 @@ function getScoreSurfaceStyle(score: number) {
 function getScoreValueStyle(score: number) {
   const hue = clamp(score, 0, 100) * 1.2;
   return { color: `hsla(${hue}, 90%, 80%, 1)` };
-}
-
-function releaseLabel(version: string, channel: string): string {
-  return channel === "stable" ? version : `${version} ${channel}`;
-}
-
-function isStablePieRelease(release: NonNullable<BenchmarksTabData["releases"]>[number]): boolean {
-  const channel = (release.channel || "stable").toLowerCase();
-  return channel === "stable" && release.artifactName.startsWith("pie-v");
-}
-
-function releaseMarkersForData(data: BenchmarksTabData): ReleaseMarker[] {
-  return (data.releases ?? [])
-    .filter(isStablePieRelease)
-    .map((release) => ({
-      timestamp: release.createdAt,
-      label: releaseLabel(release.version, release.channel),
-      channel: release.channel,
-    }));
 }
 
 function withReleaseMarkers(
@@ -513,78 +57,11 @@ function withoutChartLegend(options: ChartOptions<"line">): ChartOptions<"line">
   };
 }
 
-export default function Benchmarks({ data }: BenchmarksProps) {
-  const allRunsById = new Map<number, BenchmarksTabData["runs"][number]>();
-  for (const run of data.runs) allRunsById.set(run.id, run);
-  for (const run of data.overviewRuns ?? []) allRunsById.set(run.id, run);
-  const allRuns = Array.from(allRunsById.values());
-
-  if (allRuns.length === 0) {
-    return (
-      <div className="p-8 text-center border border-white/10 rounded-2xl bg-white/[0.02]">
-        <p className="text-muted">No benchmark data in this window yet.</p>
-      </div>
-    );
-  }
-
-  const MODEL_TARGETS = deriveModelTargets(allRuns);
-  const familyOrder = ["Gemma", "Llama", "Qwen", "Moondream"];
-  const modelFamilies = Array.from(new Set(MODEL_TARGETS.map((model) => model.family))).sort((a, b) => {
-    const ai = familyOrder.indexOf(a);
-    const bi = familyOrder.indexOf(b);
-    if (ai !== -1 && bi !== -1) return ai - bi;
-    if (ai !== -1) return -1;
-    if (bi !== -1) return 1;
-    return a.localeCompare(b);
-  });
-
-  const chronologicalRuns = allRuns.sort((a, b) => a.timestamp.localeCompare(b.timestamp));
-  const releaseMarkers = releaseMarkersForData(data);
+export default function Benchmarks({ data }: { data: BenchmarksTabData }) {
+  const { chronologicalRuns, models: MODEL_TARGETS, modelFamilies, releaseMarkers, targetSummaries,
+    performanceTargets, qualityData, qualityEvals } = useMemo(() => buildBenchmarkSnapshotSummary(data), [data]);
   const releaseChartPlugins = releaseMarkers.length > 0 ? RELEASE_CHART_PLUGINS : undefined;
-
-  const targetSummaries: TargetSummary[] = [];
-  for (const run of chronologicalRuns) {
-    const aggregatesByTarget = new Map<string, BenchmarkAggregate[]>();
-    for (const aggregate of run.aggregates) {
-      const existing = aggregatesByTarget.get(aggregate.targetName) ?? [];
-      existing.push(aggregate);
-      aggregatesByTarget.set(aggregate.targetName, existing);
-    }
-    for (const [targetName, aggregates] of aggregatesByTarget.entries()) {
-      targetSummaries.push({
-        run,
-        targetName,
-        aggregates,
-        summary: summarizeBenchmarkRun({ ...run, aggregates }),
-      });
-    }
-  }
-  const performanceTargets = derivePerformanceTargets(targetSummaries);
-  const performanceTargetIds = new Set(performanceTargets.map((target) => target.id));
-
-  const qualityData = new Map<string, Map<string, { runId: number; score: number }[]>>();
-  for (const item of targetSummaries) {
-    if (item.summary.score !== null && isPrimaryQualityRun(item.run) && MODEL_TARGETS.some((t) => t.id === item.targetName)) {
-      if (!qualityData.has(item.run.evalName)) {
-        qualityData.set(item.run.evalName, new Map());
-      }
-      const evalMap = qualityData.get(item.run.evalName)!;
-      if (!evalMap.has(item.targetName)) {
-        evalMap.set(item.targetName, []);
-      }
-      evalMap.get(item.targetName)!.push({ runId: item.run.id, score: item.summary.score });
-    }
-  }
-
-  const qualityEvals = Array.from(qualityData.keys()).sort((a, b) => {
-    const idxA = EVAL_ORDER.indexOf(a);
-    const idxB = EVAL_ORDER.indexOf(b);
-    if (idxA !== -1 && idxB !== -1) return idxA - idxB;
-    if (idxA !== -1) return -1;
-    if (idxB !== -1) return 1;
-    return formatEvalName(a).localeCompare(formatEvalName(b));
-  });
-
+  const performanceTargetIds = new Set(performanceTargets.map(target => target.id));
   const [selectedFamily, setSelectedFamily] = useState<string | null>(null);
   const [selectedVersion, setSelectedVersion] = useState<string | null>(null);
   const [selectedSize, setSelectedSize] = useState<string | null>(null);
@@ -603,17 +80,17 @@ export default function Benchmarks({ data }: BenchmarksProps) {
   };
   const hasSpecificModelSelection = selectedFamily !== null && selectedVersion !== null && selectedSize !== null;
   const visibleModels = selectedFamily === null
-    ? representativeModels(MODEL_TARGETS, chronologicalRuns)
+    ? representativeModels(MODEL_TARGETS, chronologicalRuns, { mode: selectedMode })
     : MODEL_TARGETS.filter((model) => modelMatchesFilters(model, selectedFamilyFilters));
   const visibleModelIds = new Set(visibleModels.map((model) => model.id));
   const visibleRuns = chronologicalRuns.filter((run) => {
-    const model = extractModel(run, MODEL_TARGETS);
-    return !model || visibleModelIds.has(model.id);
+    const model = extractModelId(run, MODEL_TARGETS);
+    return !model || visibleModelIds.has(model);
   });
-  const visibleRunIds = new Set(visibleRuns.map((run) => run.id));
+  const visibleRunSet = new Set(visibleRuns);
   const qualityRuns = visibleRuns.filter(isPrimaryQualityRun);
   const qualityRunIds = new Set(qualityRuns.map((run) => run.id));
-  const performanceDeviceCoverage = derivePerformanceDeviceCoverage(targetSummaries, visibleRunIds, performanceTargetIds);
+  const performanceDeviceCoverage = derivePerformanceDeviceCoverage(targetSummaries, visibleRunSet, performanceTargetIds);
   const performanceDeviceOptions = performanceDeviceCoverage.map((item) => item.device);
   const defaultPerformanceDevice = performanceDeviceOptions[0] ?? null;
   const effectivePerformanceDevice = selectedPerformanceDevice && performanceDeviceOptions.includes(selectedPerformanceDevice)
@@ -622,7 +99,7 @@ export default function Benchmarks({ data }: BenchmarksProps) {
   const performanceRuns = visibleRuns.filter((run) =>
     !effectivePerformanceDevice || deviceLabel(run) === effectivePerformanceDevice,
   );
-  const performanceRunIds = new Set(performanceRuns.map((run) => run.id));
+  const performanceRunSet = new Set(performanceRuns);
   const visibleOverviewRuns = performanceRuns;
 
   const familyModels = selectedFamily ? MODEL_TARGETS.filter((model) => model.family === selectedFamily) : MODEL_TARGETS;
@@ -638,7 +115,7 @@ export default function Benchmarks({ data }: BenchmarksProps) {
   const availableBatchSizes = new Set<number>();
   const availablePromptLengths = new Set<number>();
   for (const item of targetSummaries) {
-    if (!performanceRunIds.has(item.run.id)) continue;
+    if (!performanceRunSet.has(item.run)) continue;
     if (item.run.evalName === "grid_sweep") {
       for (const aggregate of item.aggregates) {
         let bs: number | null = null;
@@ -858,10 +335,10 @@ export default function Benchmarks({ data }: BenchmarksProps) {
     );
   };
 
-  const performanceData = new Map<string, Map<number, { throughput: number | null; ttft: number | null }>>();
+  const performanceData = new Map<string, Map<BenchmarkRun, { throughput: number | null; ttft: number | null }>>();
   
   for (const item of targetSummaries) {
-    if (!performanceRunIds.has(item.run.id)) continue;
+    if (!performanceRunSet.has(item.run)) continue;
     if (item.run.evalName === "grid_sweep" && performanceTargetIds.has(item.targetName)) {
       if (!performanceData.has(item.targetName)) {
         performanceData.set(item.targetName, new Map());
@@ -869,13 +346,12 @@ export default function Benchmarks({ data }: BenchmarksProps) {
       const isOverview = !hasSpecificModelSelection;
       const perfSummary = summarizeBenchmarkRun(
         { ...item.run, aggregates: item.aggregates },
-        { 
-          batchSize: isOverview ? 1 : selectedBatchSize,
-          promptLength: isOverview ? null : selectedPromptLength,
+        isOverview ? overview : {
+          batchSize: selectedBatchSize, promptLength: selectedPromptLength,
           maxPromptLength: selectedPromptLength === null ? OVERVIEW_MAX_PROMPT_LENGTH : null,
         }
       );
-      performanceData.get(item.targetName)!.set(item.run.id, {
+      performanceData.get(item.targetName)!.set(item.run, {
         throughput: perfSummary.throughput,
         ttft: perfSummary.ttftMs,
       });
@@ -891,8 +367,8 @@ export default function Benchmarks({ data }: BenchmarksProps) {
 
   if (selectedFamily) {
     for (const target of performanceTargets) {
-      const throughput = gridSweepRuns.map((r) => performanceData.get(target.id)?.get(r.id)?.throughput ?? null);
-      const ttft = gridSweepRuns.map((r) => performanceData.get(target.id)?.get(r.id)?.ttft ?? null);
+      const throughput = gridSweepRuns.map((r) => performanceData.get(target.id)?.get(r)?.throughput ?? null);
+      const ttft = gridSweepRuns.map((r) => performanceData.get(target.id)?.get(r)?.ttft ?? null);
       if (!throughput.some((v) => v !== null) && !ttft.some((v) => v !== null)) continue;
       const color = target.color;
       throughputDatasets.push({
@@ -945,7 +421,7 @@ export default function Benchmarks({ data }: BenchmarksProps) {
 
   const activePerformanceTargets = performanceTargets.filter((target) =>
     gridSweepRuns.some((run) => {
-      const point = performanceData.get(target.id)?.get(run.id);
+      const point = performanceData.get(target.id)?.get(run);
       return point ? point.throughput !== null || point.ttft !== null : false;
     }),
   );
@@ -994,7 +470,7 @@ export default function Benchmarks({ data }: BenchmarksProps) {
       {selectedFamily && versionOptions.length > 1 && (
         <div className="flex items-center gap-2">
           <span className="text-[0.75rem] text-muted font-medium">Version</span>
-          <div className="flex p-0.5 bg-white/[0.02] border border-white/5 rounded-lg">
+          <div className="flex flex-wrap p-0.5 bg-white/[0.02] border border-white/5 rounded-lg">
             <button
               onClick={() => setSelectedVersion(null)}
               className={cx(
@@ -1030,7 +506,7 @@ export default function Benchmarks({ data }: BenchmarksProps) {
       {selectedFamily && sizeOptions.length > 1 && (
         <div className="flex items-center gap-2">
           <span className="text-[0.75rem] text-muted font-medium">Size</span>
-          <div className="flex p-0.5 bg-white/[0.02] border border-white/5 rounded-lg">
+          <div className="flex flex-wrap p-0.5 bg-white/[0.02] border border-white/5 rounded-lg">
             <button
               onClick={() => {
                 setSelectedSize(null);
@@ -1068,7 +544,7 @@ export default function Benchmarks({ data }: BenchmarksProps) {
       {selectedFamily && variantOptions.length > 1 && (
         <div className="flex items-center gap-2">
           <span className="text-[0.75rem] text-muted font-medium">Variant</span>
-          <div className="flex p-0.5 bg-white/[0.02] border border-white/5 rounded-lg">
+          <div className="flex flex-wrap p-0.5 bg-white/[0.02] border border-white/5 rounded-lg">
             <button
               onClick={() => setSelectedVariant(null)}
               className={cx(
@@ -1100,7 +576,7 @@ export default function Benchmarks({ data }: BenchmarksProps) {
       {sortedBatchSizes.length > 1 && (
         <div className="flex items-center gap-2">
           <span className="text-[0.75rem] text-muted font-medium">Batch</span>
-          <div className="flex p-0.5 bg-white/[0.02] border border-white/5 rounded-lg">
+          <div className="flex flex-wrap p-0.5 bg-white/[0.02] border border-white/5 rounded-lg">
             {sortedBatchSizes.map((bs) => (
               <button
                 key={bs}
@@ -1121,7 +597,7 @@ export default function Benchmarks({ data }: BenchmarksProps) {
       {sortedPromptLengths.length > 0 && (
         <div className="flex items-center gap-2">
           <span className="text-[0.75rem] text-muted font-medium">Prompt</span>
-          <div className="flex p-0.5 bg-white/[0.02] border border-white/5 rounded-lg">
+          <div className="flex flex-wrap p-0.5 bg-white/[0.02] border border-white/5 rounded-lg">
             <button
               onClick={() => setSelectedPromptLength(null)}
               className={cx(
@@ -1156,7 +632,7 @@ export default function Benchmarks({ data }: BenchmarksProps) {
   return (
     <div className="pb-12">
       <section>
-        <div className="flex p-1 bg-white/[0.02] border border-white/5 rounded-xl w-fit mb-8">
+        <div className="flex flex-wrap max-w-full p-1 bg-white/[0.02] border border-white/5 rounded-xl w-fit mb-8">
           {[null, ...modelFamilies].map((family) => (
             <button
               key={family || "all"}
@@ -1246,7 +722,7 @@ export default function Benchmarks({ data }: BenchmarksProps) {
                         labels: sparkLabels,
                         datasets: performanceTargets.map((engine) => ({
                           label: engine.name,
-                          data: modelGridSweepRuns.map(r => performanceData.get(engine.id)?.get(r.id)?.throughput ?? null),
+                          data: modelGridSweepRuns.map(r => performanceData.get(engine.id)?.get(r)?.throughput ?? null),
                           borderColor: engine.color,
                           backgroundColor: engine.color,
                           fill: false,

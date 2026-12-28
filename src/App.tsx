@@ -112,7 +112,7 @@ const USE_CASES = [
   },
 ];
 
-export default function App() {
+export default function App({ snapshot }: { snapshot?: string }) {
   const [data, setData] = useState<BenchmarksTabData | null>(null);
   const [updatedAt, setUpdatedAt] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -168,7 +168,7 @@ export default function App() {
       <section className="hero" aria-labelledby="hero-heading">
         <img
           className="hero-image"
-          src="https://proxy.ing/images/orchard.webp"
+          src="/images/orchard.webp"
           alt="The Apple Gathering by Jerome Thompson"
         />
         <div className="hero-shade" />
@@ -301,7 +301,7 @@ export default function App() {
             <p className="eyebrow">Live data</p>
             <h2 id="benchmarks-heading">Orchard Benchmarks</h2>
           </div>
-          {loading && data ? (
+          {loading && snapshot && typeof window !== "undefined" ? (
             <span className="sync-label">
               <span />
               Syncing
@@ -311,11 +311,14 @@ export default function App() {
 
         {error ? (
           <div className="state-box state-box--error">{error}</div>
-        ) : data ? (
+        ) : null}
+        {data ? (
           <Benchmarks data={data} />
-        ) : (
+        ) : snapshot ? (
+          <div id="prerendered-benchmarks" dangerouslySetInnerHTML={{ __html: snapshot }} />
+        ) : loading ? (
           <div className="state-box">Loading benchmark feed...</div>
-        )}
+        ) : null}
       </section>
     </main>
   );

@@ -8,7 +8,7 @@ export function clamp(value: number, min: number, max: number): number {
 
 export function formatInteger(value: number | null | undefined): string {
   if (value === null || value === undefined) {
-    return "—";
+    return "N/A";
   }
 
   return Math.round(value).toLocaleString("en-US");
@@ -16,7 +16,7 @@ export function formatInteger(value: number | null | undefined): string {
 
 export function formatCompact(value: number | null | undefined): string {
   if (value === null || value === undefined) {
-    return "—";
+    return "N/A";
   }
 
   return new Intl.NumberFormat("en-US", {
@@ -30,7 +30,7 @@ export function formatNumber(
   maximumFractionDigits = 1,
 ): string {
   if (value === null || value === undefined) {
-    return "—";
+    return "N/A";
   }
 
   return new Intl.NumberFormat("en-US", {
@@ -43,7 +43,7 @@ export function formatPercent(
   maximumFractionDigits = 1,
 ): string {
   if (value === null || value === undefined) {
-    return "—";
+    return "N/A";
   }
 
   return `${value.toFixed(maximumFractionDigits)}%`;
@@ -54,7 +54,7 @@ export function formatCurrency(
   options: Intl.NumberFormatOptions = {},
 ): string {
   if (value === null || value === undefined) {
-    return "—";
+    return "N/A";
   }
 
   return new Intl.NumberFormat("en-US", {
@@ -68,7 +68,7 @@ export function formatCurrency(
 export function formatRelativeTime(value: string): string {
   const timestamp = new Date(value).getTime();
   if (!Number.isFinite(timestamp)) {
-    return "—";
+    return "N/A";
   }
 
   const deltaSeconds = Math.round((timestamp - Date.now()) / 1000);
@@ -104,7 +104,7 @@ export function formatShortDate(value: string): string {
 export function formatDateTimeUtc(value: string): string {
   const date = new Date(value);
   if (!Number.isFinite(date.getTime())) {
-    return "—";
+    return "N/A";
   }
 
   const formatted = new Intl.DateTimeFormat("en-US", {
@@ -123,7 +123,7 @@ export function formatDateTimeUtc(value: string): string {
 export function formatMonthDayTime(value: string): string {
   const date = new Date(value);
   if (!Number.isFinite(date.getTime())) {
-    return "—";
+    return "N/A";
   }
 
   return new Intl.DateTimeFormat("en-US", {

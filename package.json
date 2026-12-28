@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "tsc -b && vite build && vite build --ssr scripts/prerender.tsx --outDir node_modules/.tmp/render --emptyOutDir && node node_modules/.tmp/render/prerender.js",
     "preview": "vite preview"
   },
   "dependencies": {
@@ -13,6 +13,7 @@
     "preact": "^10.28.4"
   },
   "devDependencies": {
+    "preact-render-to-string": "^6.6.1",
     "@preact/preset-vite": "^2.10.3",
     "@tailwindcss/vite": "^4.2.1",
     "@types/node": "^25.4.0",
