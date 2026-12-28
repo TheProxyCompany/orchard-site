@@ -34,7 +34,14 @@ export type BenchmarksTabData = {
   runs: BenchmarkRun[];
   overviewRuns: BenchmarkRun[];
   releases?: BenchmarkRelease[];
-  referenceScores?: { checkpoint: string; evalName: string; reportedScore: number; metric: string; sourceUrl: string }[];
+  referenceScores?: {
+    checkpoint: string;
+    evalName: string;
+    reportedScore: number;
+    metric?: string | null;
+    sourceUrl?: string | null;
+    sourceLabel?: string | null;
+  }[];
   days: number;
   limit?: number;
   overviewLimit?: number;

@@ -13,7 +13,7 @@ if (!response.ok) throw new Error(`Benchmark feed returned ${response.status}`);
 const data: BenchmarksTabData = await response.json();
 if (!data.runs?.length) throw new Error("Empty benchmark feed");
 const timestamp = new Date().toISOString();
-const { models, targetSummaries, performanceTargets, qualityData, releaseMarkers } = buildBenchmarkSnapshotSummary(data);
+const { models, targetSummaries, performanceTargets, qualityData, qualityEvals, releaseMarkers } = buildBenchmarkSnapshotSummary(data);
 const performance = new Map<string, string[]>();
 for (const { run, targetName, aggregates } of targetSummaries) {
   if (run.evalName !== "grid_sweep") continue;
@@ -28,16 +28,21 @@ for (const { run, targetName, aggregates } of targetSummaries) {
 }
 if (!performance.size) throw new Error("No usable benchmark measurements");
 const quality: string[][] = [];
-for (const [evaluation, scores] of qualityData) {
-  for (const [id, points] of scores) {
-    const latest = points.at(-1)!;
-    quality.push([formatEvalName(evaluation), models.find(m => m.id === id)!.name,
-      "Measured (Orchard)", `${latest.score.toFixed(2)}%`, `Run ${latest.runId}`]);
+for (const evaluation of qualityEvals) {
+  const scores = qualityData.get(evaluation);
+  if (!scores) continue;
+  const entries = [...scores.entries()]
+    .map(([id, points]) => ({ name: models.find(m => m.id === id)!.name, latest: points.at(-1)! }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  for (const { name, latest } of entries) {
+    quality.push([formatEvalName(evaluation), name, "Measured (Orchard)", `${latest.score.toFixed(2)}%`, `Run ${latest.runId}`]);
   }
 }
 for (const ref of data.referenceScores ?? []) {
-  quality.push([formatEvalName(ref.evalName), ref.checkpoint, "Vendor reported",
-    `${ref.metric}: ${ref.reportedScore}`, ref.sourceUrl]);
+  const modelName = models.find(m => m.id === ref.checkpoint)?.name ?? ref.checkpoint;
+  const score = `${ref.reportedScore.toFixed(2)}%${ref.metric ? ` (${ref.metric})` : ""}`;
+  const reference = ref.sourceLabel || ref.sourceUrl || "Vendor report";
+  quality.push([formatEvalName(ref.evalName), modelName, "Vendor reported", score, reference]);
 }
 const tables = [
   { caption: "Apple Silicon: latest mean at batch size 1, prompts up to 512 tokens",
@@ -62,12 +67,24 @@ const metadata = { "@context": "https://schema.org", "@graph": [
 ] };
 const template = await readFile("dist/index.html", "utf8");
 if (!template.includes('<div id="app"></div>')) throw new Error("Expected a fresh Vite build");
-const html = template.replace("</head>", `<script type="application/ld+json">${JSON.stringify(metadata)}</script></head>`)
+const jsonLd = JSON.stringify(metadata).replaceAll("<", "\\u003c");
+const html = template
+  .replace("</head>", () => `<script type="application/ld+json">${jsonLd}</script></head>`)
   .replace('<div id="app"></div>', () => `<div id="app">${render(<App snapshot={snapshot} />)}</div>`);
 if (!html.includes("<table>")) throw new Error("Missing benchmark tables");
 await writeFile("dist/index.html", html);
-await writeFile("dist/llms.txt", ["# Orchard", "> Local inference on Apple Silicon for Python and Rust.",
-  "https://orchard.md/", `Snapshot: ${timestamp}`, feed, releaseMarkers.length ? releases : "",
-  ...tables.flatMap(t => [`## ${t.caption}`, ...[t.headers, ...t.rows].map(row => row.join(" | "))]),
-].join("\n\n") + "\n");
+const markdownTable = (headers: string[], rows: string[][]) => [
+  `| ${headers.join(" | ")} |`,
+  `| ${headers.map(() => "---").join(" | ")} |`,
+  ...rows.map(row => `| ${row.join(" | ")} |`),
+].join("\n");
+await writeFile("dist/llms.txt", [
+  "# Orchard",
+  "> Local inference on Apple Silicon for Python and Rust.",
+  "https://orchard.md/",
+  `Snapshot: ${timestamp}`,
+  feed,
+  releaseMarkers.length ? releases : null,
+  ...tables.map(t => `## ${t.caption}\n\n${markdownTable(t.headers, t.rows)}`),
+].filter(Boolean).join("\n\n") + "\n");
 console.log(timestamp, performance.size, "performance rows,", quality.length, "quality rows");
