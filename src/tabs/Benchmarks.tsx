@@ -230,7 +230,7 @@ export default function Benchmarks({ data }: { data: BenchmarksTabData }) {
         <div className="mb-6 px-1 flex flex-col gap-3">
           <div>
             <h3 className="text-[1.1rem] font-semibold text-zinc-100">{selectedLabel} Overview</h3>
-            <p className="text-sm text-muted mt-1">Select a evalName below to view detailed historical performance.</p>
+            <p className="text-sm text-muted mt-1">Select an evaluation below to view detailed historical performance.</p>
           </div>
           <div className="flex flex-wrap items-center gap-4">
             {visibleModels.map((target) => (
@@ -668,7 +668,7 @@ export default function Benchmarks({ data }: { data: BenchmarksTabData }) {
                 )}
               >
                 <svg className="w-4 h-4 opacity-70" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M13 10V3L4 14h7v7l9-11h-7z" />
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M3 17l6-6 4 4 8-9M15 6h6v6" />
                 </svg>
                 <div className="font-medium text-[0.85rem]">Performance</div>
               </button>

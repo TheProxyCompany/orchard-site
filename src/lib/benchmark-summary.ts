@@ -373,3 +373,7 @@ export function buildBenchmarkSnapshotSummary(data: BenchmarksTabData) {
     releaseMarkers: releaseMarkersForData(data),
   };
 }
+
+export function normalizePercentScore(score: number): number {
+  return score > 0 && score <= 1 ? score * 100 : score;
+}

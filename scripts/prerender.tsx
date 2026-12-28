@@ -2,7 +2,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { render } from "preact-render-to-string";
 import App from "../src/App";
 import { summarizeBenchmarkRun } from "../src/lib/analytics";
-import { buildBenchmarkSnapshotSummary, deviceLabel, formatEvalName, overview } from "../src/lib/benchmark-summary";
+import { buildBenchmarkSnapshotSummary, deviceLabel, formatEvalName, normalizePercentScore, overview } from "../src/lib/benchmark-summary";
 import { extractModelId } from "../src/lib/models";
 import type { BenchmarksTabData } from "../src/types";
 
@@ -40,7 +40,7 @@ for (const evaluation of qualityEvals) {
 }
 for (const ref of data.referenceScores ?? []) {
   const modelName = models.find(m => m.id === ref.checkpoint)?.name ?? ref.checkpoint;
-  const score = `${ref.reportedScore.toFixed(2)}%${ref.metric ? ` (${ref.metric})` : ""}`;
+  const score = `${normalizePercentScore(ref.reportedScore).toFixed(2)}%${ref.metric ? ` (${ref.metric})` : ""}`;
   const reference = ref.sourceLabel || ref.sourceUrl || "Vendor report";
   quality.push([formatEvalName(ref.evalName), modelName, "Vendor reported", score, reference]);
 }
