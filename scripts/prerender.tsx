@@ -61,6 +61,7 @@ const metadata = { "@context": "https://schema.org", "@graph": [
   { "@type": "Dataset", name: "Orchard Benchmarks", description: "Apple Silicon inference speed and quality measurements.", dateModified: timestamp, url: "https://orchard.md/#benchmarks", isBasedOn: feed },
 ] };
 const template = await readFile("dist/index.html", "utf8");
+if (!template.includes('<div id="app"></div>')) throw new Error("Expected a fresh Vite build");
 const html = template.replace("</head>", `<script type="application/ld+json">${JSON.stringify(metadata)}</script></head>`)
   .replace('<div id="app"></div>', () => `<div id="app">${render(<App snapshot={snapshot} />)}</div>`);
 if (!html.includes("<table>")) throw new Error("Missing benchmark tables");
