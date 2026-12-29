@@ -1,0 +1,90 @@
+import { readFile, writeFile } from "node:fs/promises";
+import { render } from "preact-render-to-string";
+import App from "../src/App";
+import { summarizeBenchmarkRun } from "../src/lib/analytics";
+import { buildBenchmarkSnapshotSummary, deviceLabel, formatEvalName, normalizePercentScore, overview } from "../src/lib/benchmark-summary";
+import { extractModelId } from "../src/lib/models";
+import type { BenchmarksTabData } from "../src/types";
+
+const feed = "https://api.theproxycompany.com/v1/benchmarks?days=30&limit=250&overviewLimit=180";
+const override = process.env.ORCHARD_PRERENDER_API_URL?.trim();
+const response = await fetch(override && !override.startsWith("/") ? override : feed, { signal: AbortSignal.timeout(30000) });
+if (!response.ok) throw new Error(`Benchmark feed returned ${response.status}`);
+const data: BenchmarksTabData = await response.json();
+if (!data.runs?.length) throw new Error("Empty benchmark feed");
+const timestamp = new Date().toISOString();
+const { models, targetSummaries, performanceTargets, qualityData, qualityEvals, releaseMarkers } = buildBenchmarkSnapshotSummary(data);
+const performance = new Map<string, string[]>();
+for (const { run, targetName, aggregates } of targetSummaries) {
+  if (run.evalName !== "grid_sweep") continue;
+  const id = extractModelId(run, models);
+  const model = models.find(m => m.id === id);
+  const engine = performanceTargets.find(t => t.id === targetName);
+  const { throughput, ttftMs } = summarizeBenchmarkRun({ ...run, aggregates }, overview);
+  if (!model || !engine || throughput === null || ttftMs === null) continue;
+  const device = deviceLabel(run);
+  performance.set(JSON.stringify([device, model.id, targetName]),
+    [device, model.name, engine.name, throughput.toFixed(2), ttftMs.toFixed(2), run.timestamp]);
+}
+if (!performance.size) throw new Error("No usable benchmark measurements");
+const quality: string[][] = [];
+for (const evaluation of qualityEvals) {
+  const scores = qualityData.get(evaluation);
+  if (!scores) continue;
+  const entries = [...scores.entries()]
+    .map(([id, points]) => ({ name: models.find(m => m.id === id)!.name, latest: points.at(-1)! }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  for (const { name, latest } of entries) {
+    quality.push([formatEvalName(evaluation), name, "Measured (Orchard)", `${latest.score.toFixed(2)}%`, `Run ${latest.runId}`]);
+  }
+}
+for (const ref of data.referenceScores ?? []) {
+  const modelName = models.find(m => m.id === ref.checkpoint)?.name ?? ref.checkpoint;
+  const score = `${normalizePercentScore(ref.reportedScore).toFixed(2)}%${ref.metric ? ` (${ref.metric})` : ""}`;
+  const reference = ref.sourceLabel || ref.sourceUrl || "Vendor report";
+  quality.push([formatEvalName(ref.evalName), modelName, "Vendor reported", score, reference]);
+}
+const tables = [
+  { caption: "Apple Silicon: latest mean at batch size 1, prompts up to 512 tokens",
+    headers: ["Device", "Model", "Engine", "Decode (tokens/s)", "Time to first token (ms)", "Measured at"],
+    rows: [...performance.values()].sort((a, b) => a.join().localeCompare(b.join())) },
+  { caption: "Accuracy and structured output", headers: ["Evaluation", "Model", "Source", "Score", "Reference"], rows: quality },
+].filter(table => table.rows.length);
+const releases = `Stable PIE releases: ${releaseMarkers.map(marker => marker.label).join(", ")}`;
+const snapshot = render(<>
+  <p>Snapshot: <time dateTime={timestamp}>{timestamp}</time> · <a href={feed}>Benchmark source</a></p>
+  {releaseMarkers.length > 0 && <p>{releases}</p>}
+  {tables.map(({ caption, headers, rows }) => <div style={{ overflowX: "auto" }}>
+    <table><caption>{caption}</caption>
+      <thead><tr>{headers.map(label => <th scope="col">{label}</th>)}</tr></thead>
+      <tbody>{rows.map(row => <tr>{row.map(cell => <td>{cell}</td>)}</tr>)}</tbody>
+    </table>
+  </div>)}
+</>);
+const metadata = { "@context": "https://schema.org", "@graph": [
+  { "@type": "SoftwareApplication", name: "Orchard", operatingSystem: "macOS", applicationCategory: "DeveloperApplication", url: "https://orchard.md/" },
+  { "@type": "Dataset", name: "Orchard Benchmarks", description: "Apple Silicon inference speed and quality measurements.", dateModified: timestamp, url: "https://orchard.md/#benchmarks", isBasedOn: feed },
+] };
+const template = await readFile("dist/index.html", "utf8");
+if (!template.includes('<div id="app"></div>')) throw new Error("Expected a fresh Vite build");
+const jsonLd = JSON.stringify(metadata).replaceAll("<", "\\u003c");
+const html = template
+  .replace("</head>", () => `<script type="application/ld+json">${jsonLd}</script></head>`)
+  .replace('<div id="app"></div>', () => `<div id="app">${render(<App snapshot={snapshot} />)}</div>`);
+if (!html.includes("<table>")) throw new Error("Missing benchmark tables");
+await writeFile("dist/index.html", html);
+const markdownTable = (headers: string[], rows: string[][]) => [
+  `| ${headers.join(" | ")} |`,
+  `| ${headers.map(() => "---").join(" | ")} |`,
+  ...rows.map(row => `| ${row.join(" | ")} |`),
+].join("\n");
+await writeFile("dist/llms.txt", [
+  "# Orchard",
+  "> Local inference on Apple Silicon for Python and Rust.",
+  "https://orchard.md/",
+  `Snapshot: ${timestamp}`,
+  feed,
+  releaseMarkers.length ? releases : null,
+  ...tables.map(t => `## ${t.caption}\n\n${markdownTable(t.headers, t.rows)}`),
+].filter(Boolean).join("\n\n") + "\n");
+console.log(timestamp, performance.size, "performance rows,", quality.length, "quality rows");
