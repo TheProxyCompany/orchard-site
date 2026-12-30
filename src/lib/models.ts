@@ -213,6 +213,8 @@ export function extractRawModelId(run: BenchmarkRun): string | null {
   if (explicit) return explicit.targetName;
   const metadataId = metadataModelId(run);
   if (metadataId) return metadataId;
+  // Only legacy runs lack both fields. PES run names collapse slashes into underscores.
+  if (run.metadata?.comparison_id != null || run.metadata?.model != null) return null;
   if (run.runName && run.evalName) {
     const withoutTimestamp = run.runName.replace(RUN_NAME_PREFIX_RE, "");
     const evalPrefix = `${run.evalName}_`;

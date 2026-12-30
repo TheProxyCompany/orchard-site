@@ -1,7 +1,7 @@
 import type { CellSelection } from "./analytics";
 import type { BenchmarkRun } from '../types';
 import { deviceLabel } from './benchmark-summary';
-import { known, extractRawModelId, type ModelTarget } from './models';
+import { known, type ModelTarget } from './models';
 
 export const batchHeaders = ['Device', 'Model', 'Prompt', 'Requested batch', 'Observed peak', 'Completed per engine', 'Errors per engine', 'Orchard tok/s', 'MLX tok/s', 'Run IDs'];
 
@@ -35,8 +35,8 @@ export function pairedRows(runs: BenchmarkRun[], models: ModelTarget[], selectio
       continue;
     }
     if (!runner) runners.set(attempt, { host, device, label });
-    const model = extractRawModelId(run);
-    if (!known(model)) continue;
+    if (!known(run.metadata.model)) continue;
+    const model = run.metadata.model.trim();
     for (const { targetName, metrics: m } of run.aggregates) {
       if (targetName !== 'orchard_native' && targetName !== 'mlx_native') continue;
       const { requested_batch_size: requested, observed_concurrency: peak, completed_requests: completed } = m;
