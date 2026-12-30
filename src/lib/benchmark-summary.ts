@@ -328,12 +328,32 @@ export function buildTargetSummaries(runs: BenchmarkRun[]): TargetSummary[] {
   return summaries;
 }
 
+export type QualityPoint = {
+  runId: number;
+  score: number;
+  numSamples: number | null;
+  correctCount: number | null;
+  timestamp: string;
+};
+
+export function formatQualityScore(
+  evalName: string,
+  point: { score: number; numSamples: number | null; correctCount: number | null },
+): string {
+  const pct = `${Math.round(point.score)}%`;
+  if (point.numSamples !== null && point.correctCount !== null) {
+    const noun = evalName === "json_schema_bench" ? "valid" : "correct";
+    return `${point.correctCount} of ${point.numSamples} ${noun} (${pct})`;
+  }
+  return pct;
+}
+
 export function buildQualityDataIndex(
   targetSummaries: TargetSummary[],
   targets: ModelTarget[],
-): Map<string, Map<string, { runId: number; score: number }[]>> {
+): Map<string, Map<string, QualityPoint[]>> {
   const modelIds = new Set(targets.map((target) => target.id));
-  const qualityData = new Map<string, Map<string, { runId: number; score: number }[]>>();
+  const qualityData = new Map<string, Map<string, QualityPoint[]>>();
   for (const item of targetSummaries) {
     if (item.summary.score === null || !isPrimaryQualityRun(item.run) || !modelIds.has(item.targetName)) continue;
     if (HIDDEN_QUALITY_EVALS.has(item.run.evalName)) continue;
@@ -347,7 +367,13 @@ export function buildQualityDataIndex(
       points = [];
       evalMap.set(item.targetName, points);
     }
-    points.push({ runId: item.run.id, score: item.summary.score });
+    points.push({
+      runId: item.run.id,
+      score: item.summary.score,
+      numSamples: item.summary.numSamples,
+      correctCount: item.summary.correctCount,
+      timestamp: item.run.timestamp,
+    });
   }
   return qualityData;
 }

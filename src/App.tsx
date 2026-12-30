@@ -283,6 +283,7 @@ export default function App({ snapshot }: { snapshot?: string }) {
           <div className="section-heading">
             <p className="eyebrow">Public benchmark feed</p>
             <h2 id="benchmark-intro-heading">Performance claims should be inspectable</h2>
+            <p>Current feed rows reflect single-request (batch size 1) nightly CI smoke checks and small 50-question accuracy checks. Small test: not enough to rank engines or models.</p>
             <p>
               The charts below come from captured benchmark runs. Device filters keep
               engine comparisons honest, and stable PIE release markers make regressions
