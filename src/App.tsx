@@ -64,7 +64,7 @@ const DIFFERENTIATORS = [
   {
     title: "Custom Apple Silicon kernels",
     body:
-      "Orchard uses custom Metal kernels and a local runtime tuned for Apple GPUs, so private inference can stay fast enough for interactive products and high-throughput jobs.",
+      "Orchard uses custom Metal kernels and a local runtime tuned for local GPUs, so private inference stays responsive for interactive products and concurrent workloads.",
   },
   {
     title: "Continuous batching",
@@ -77,7 +77,7 @@ const DIFFERENTIATORS = [
       "Text, vision, and specialist models can stay available together, which matters when one product workflow needs several model capabilities.",
   },
   {
-    title: "Improved structured output",
+    title: "Structured output",
     body:
       "JSON schema and state-constrained generation help local models return data that applications can validate and act on.",
   },
@@ -174,7 +174,7 @@ export default function App({ snapshot }: { snapshot?: string }) {
         <div className="hero-shade" />
         <div className="hero-copy">
           <p className="eyebrow">Local inference for Apple Silicon</p>
-          <h1 id="hero-heading">Orchard</h1>
+          <h1 id="hero-heading">Orchard by The Proxy Company</h1>
           <p className="tagline">Every Apple needs an Orchard.</p>
           <p className="lede">
             Private, on-premise inference for teams that need fast local models without
