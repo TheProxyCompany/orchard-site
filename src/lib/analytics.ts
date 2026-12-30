@@ -28,6 +28,20 @@ function firstMetricNumber(
   return null;
 }
 
+// Every slot in a repetition is accounted for: the requested size must equal
+// the reported batch size, and a reported completion total must cover exactly
+// that many slots. Legacy batch-1 rows that predate these fields carry none.
+function validAccounting(metrics: Record<string, unknown>, size: number): boolean {
+  if (metrics.requested_batch_size !== undefined && parseMetricNumber(metrics.requested_batch_size) !== size) return false;
+  if (metrics.error_count !== undefined && parseMetricNumber(metrics.error_count) !== 0) return false;
+  if (size === 1 && metrics.completed_requests === undefined) return true;
+  const completed = parseMetricNumber(metrics.completed_requests);
+  const repetitions = parseMetricNumber(metrics.repetitions);
+  return completed !== null && Number.isSafeInteger(completed) && completed >= 1
+    && repetitions !== null && Number.isSafeInteger(repetitions) && repetitions >= 1
+    && completed === size * repetitions;
+}
+
 export type CellSelection = {
   batchSize?: number | null;
   promptLength?: number | null;
@@ -65,7 +79,7 @@ export function summarizeBenchmarkRun(
     const m = aggregate.metrics;
     const size = parseMetricNumber(m.batch_size);
     if (size === null || !Number.isSafeInteger(size) || size < 1) continue;
-    if (m.error_count !== undefined && parseMetricNumber(m.error_count) !== 0) continue;
+    if (!validAccounting(m, size)) continue;
     const peak = m.observed_concurrency ?? m.concurrency;
     const concurrency = peak == null && size === 1 ? 1 : parseMetricNumber(peak);
     if (concurrency === null || !Number.isSafeInteger(concurrency) || concurrency < 1 || concurrency > size) continue;
