@@ -699,7 +699,7 @@ export default function Benchmarks({ data }: { data: BenchmarksTabData }) {
               {filterActions}
               <section className="my-6 rounded-xl border border-white/10 p-4">
                 <h3 className="font-semibold">Batched Throughput</h3>
-                <p className="my-2 text-sm text-muted">All batch sizes, one synchronous request at a time. End-to-end rates include prompt processing. Each pair uses the same Mac.</p>
+                <p className="my-2 text-sm text-muted">Each pair uses the same Mac and workload. Peak counts overlapping requests or active output streams. Completions and errors cover all repetitions per engine. Rates include prompt processing.</p>
                 {paired.length ? <div className="overflow-x-auto"><table className="w-full text-sm tabular-nums">
                   <thead><tr>{batchHeaders.map(label => <th key={label} className="p-2 text-left">{label}</th>)}</tr></thead>
                   <tbody>{paired.map(row => <tr key={JSON.stringify(row)} className="border-t border-white/10">

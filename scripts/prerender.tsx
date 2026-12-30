@@ -46,7 +46,7 @@ for (const ref of data.referenceScores ?? []) {
   quality.push([formatEvalName(ref.evalName), modelName, "Vendor reported", score, reference]);
 }
 const tables = [
-  { caption: "Batched Throughput: end-to-end, same Mac, one synchronous request at a time",
+  { caption: "Batched Throughput: end-to-end, same Mac, matched workloads and observed peak concurrency",
     headers: batchHeaders, rows: pairedRows(chronologicalRuns, models) },
   { caption: "Apple Silicon: latest mean at batch size 1, prompts up to 512 tokens",
     headers: ["Device", "Model", "Engine", "Decode (tokens/s)", "Time to first token (ms)", "Measured at"],
