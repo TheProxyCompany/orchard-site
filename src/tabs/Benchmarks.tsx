@@ -1,3 +1,4 @@
+import { batchHeaders, pairedRows } from "../lib/batched";
 import { useState, useEffect, useMemo } from "preact/hooks";
 import type { ChartData, ChartOptions } from "chart.js";
 import ChartCard from "../components/ChartCard";
@@ -7,7 +8,7 @@ import { clamp, formatMonthDayTime, formatPercent, cx } from "../lib/format";
 import type { BenchmarkRun, BenchmarksTabData } from "../types";
 import { extractModelId, modelMatchesFilters } from "../lib/models";
 import { type PerformanceTarget, buildBenchmarkSnapshotSummary, derivePerformanceDeviceCoverage, deviceLabel,
-  formatEvalName, isPrimaryQualityRun, representativeModels, overview, OVERVIEW_MAX_PROMPT_LENGTH } from "../lib/benchmark-summary";
+  formatEvalName, isPrimaryQualityRun, representativeModels, OVERVIEW_MAX_PROMPT_LENGTH } from "../lib/benchmark-summary";
 
 const RELEASE_CHART_PLUGINS = [releaseMarkersPlugin];
 function getScoreSurfaceStyle(score: number) {
@@ -343,10 +344,9 @@ export default function Benchmarks({ data }: { data: BenchmarksTabData }) {
       if (!performanceData.has(item.targetName)) {
         performanceData.set(item.targetName, new Map());
       }
-      const isOverview = !hasSpecificModelSelection;
       const perfSummary = summarizeBenchmarkRun(
         { ...item.run, aggregates: item.aggregates },
-        isOverview ? overview : {
+        {
           batchSize: selectedBatchSize, promptLength: selectedPromptLength,
           maxPromptLength: selectedPromptLength === null ? OVERVIEW_MAX_PROMPT_LENGTH : null,
         }
@@ -465,6 +465,8 @@ export default function Benchmarks({ data }: { data: BenchmarksTabData }) {
     </div>
   );
 
+  const paired = pairedRows(performanceRuns, MODEL_TARGETS);
+  const rateLabel = selectedBatchSize === 1 ? "Decode" : "End-to-end";
   const filterActions = (
     <div className="flex flex-wrap items-center justify-center gap-4 mt-4 px-1">
       {selectedFamily && versionOptions.length > 1 && (
@@ -573,7 +575,7 @@ export default function Benchmarks({ data }: { data: BenchmarksTabData }) {
           </div>
         </div>
       )}
-      {sortedBatchSizes.length > 1 && (
+      {sortedBatchSizes.length > 0 && (
         <div className="flex items-center gap-2">
           <span className="text-[0.75rem] text-muted font-medium">Batch</span>
           <div className="flex flex-wrap p-0.5 bg-white/[0.02] border border-white/5 rounded-lg">
@@ -693,6 +695,19 @@ export default function Benchmarks({ data }: { data: BenchmarksTabData }) {
           </div>
 
           <div className="flex-1 min-w-0">
+            {selectedMode === "performance" && <>
+              {filterActions}
+              <section className="my-6 rounded-xl border border-white/10 p-4">
+                <h3 className="font-semibold">Batched Throughput</h3>
+                <p className="my-2 text-sm text-muted">All batch sizes, one synchronous request at a time. End-to-end rates include prompt processing. Each pair uses the same Mac.</p>
+                {paired.length ? <div className="overflow-x-auto"><table className="w-full text-sm tabular-nums">
+                  <thead><tr>{batchHeaders.map(label => <th key={label} className="p-2 text-left">{label}</th>)}</tr></thead>
+                  <tbody>{paired.map(row => <tr key={JSON.stringify(row)} className="border-t border-white/10">
+                    {row.map((value, i) => <td key={i} className="p-2 whitespace-nowrap">{value}</td>)}
+                  </tr>)}</tbody>
+                </table></div> : <p className="text-sm">No matched Orchard and MLX runs for this selection yet.</p>}
+              </section>
+            </>}
             {selectedMode === "performance" ? (
               !hasSpecificModelSelection ? (
                 <div>
@@ -766,7 +781,7 @@ export default function Benchmarks({ data }: { data: BenchmarksTabData }) {
                         >
                           <ChartCard
                             title={model.name}
-                            subtext="Throughput (tok/s) · Batch 1"
+                            subtext={`${rateLabel} (tok/s) · Batch ${selectedBatchSize}`}
                             type="line"
                             data={sparklineData}
                             options={sparklineOptionsWithMarkers}
@@ -806,7 +821,7 @@ export default function Benchmarks({ data }: { data: BenchmarksTabData }) {
                       </div>
                       <div className="grid gap-6 xl:grid-cols-2 flex-1">
                         <ChartCard
-                          title="Throughput"
+                          title={`${rateLabel} throughput · Batch ${selectedBatchSize}`}
                           subtext={`Tokens per second over time. ${currentModelName}. Higher is better.`}
                           type="line"
                           data={throughputData}
@@ -822,7 +837,6 @@ export default function Benchmarks({ data }: { data: BenchmarksTabData }) {
                           plugins={releaseChartPlugins}
                         />
                       </div>
-                      {filterActions}
                     </>
                   )}
                 </div>

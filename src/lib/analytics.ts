@@ -57,7 +57,12 @@ export function summarizeBenchmarkRun(
     }
 
     const score = firstMetricNumber(aggregate.metrics, ["score"]);
-    const throughput = firstMetricNumber(aggregate.metrics, [
+    const throughput = options?.batchSize && options.batchSize > 1
+      ? firstMetricNumber(aggregate.metrics, ["batch_end_to_end_tok_per_sec"])
+      : Number(aggregate.metrics.batch_size) > 1 ? null
+      : "batch_decode_tok_per_sec" in aggregate.metrics
+      ? firstMetricNumber(aggregate.metrics, ["batch_decode_tok_per_sec"])
+      : firstMetricNumber(aggregate.metrics, [
       "tok_per_sec_avg",
       "tokens_per_second",
       "tok_per_sec",

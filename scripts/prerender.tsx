@@ -1,3 +1,4 @@
+import { batchHeaders, pairedRows } from "../src/lib/batched";
 import { readFile, writeFile } from "node:fs/promises";
 import { render } from "preact-render-to-string";
 import App from "../src/App";
@@ -13,7 +14,7 @@ if (!response.ok) throw new Error(`Benchmark feed returned ${response.status}`);
 const data: BenchmarksTabData = await response.json();
 if (!data.runs?.length) throw new Error("Empty benchmark feed");
 const timestamp = new Date().toISOString();
-const { models, targetSummaries, performanceTargets, qualityData, qualityEvals, releaseMarkers } = buildBenchmarkSnapshotSummary(data);
+const { chronologicalRuns, models, targetSummaries, performanceTargets, qualityData, qualityEvals, releaseMarkers } = buildBenchmarkSnapshotSummary(data);
 const performance = new Map<string, string[]>();
 for (const { run, targetName, aggregates } of targetSummaries) {
   if (run.evalName !== "grid_sweep") continue;
@@ -45,10 +46,12 @@ for (const ref of data.referenceScores ?? []) {
   quality.push([formatEvalName(ref.evalName), modelName, "Vendor reported", score, reference]);
 }
 const tables = [
+  { caption: "Batched Throughput: end-to-end, same Mac, one synchronous request at a time",
+    headers: batchHeaders, rows: pairedRows(chronologicalRuns, models) },
   { caption: "Apple Silicon: latest mean at batch size 1, prompts up to 512 tokens",
     headers: ["Device", "Model", "Engine", "Decode (tokens/s)", "Time to first token (ms)", "Measured at"],
     rows: [...performance.values()].sort((a, b) => a.join().localeCompare(b.join())) },
-  { caption: "Accuracy and structured output", headers: ["Evaluation", "Model", "Source", "Score", "Reference"], rows: quality },
+  { caption: "Accuracy", headers: ["Evaluation", "Model", "Source", "Score", "Reference"], rows: quality },
 ].filter(table => table.rows.length);
 const releases = `Stable PIE releases: ${releaseMarkers.map(marker => marker.label).join(", ")}`;
 const snapshot = render(<>

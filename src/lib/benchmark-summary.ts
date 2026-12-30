@@ -360,7 +360,10 @@ export function sortQualityEvals(evalNames: Iterable<string>): string[] {
 
 export function buildBenchmarkSnapshotSummary(data: BenchmarksTabData) {
   const runs = new Map([...data.overviewRuns ?? [], ...data.runs].map(run => [run.id, run]));
-  const chronologicalRuns = [...runs.values()].flatMap(splitPerformanceRun)
+  // The previous feed has no flag. Respect explicit restores from newer snapshots.
+  const chronologicalRuns = [...runs.values()].filter(run =>
+    !(run.metadata.superseded ?? (Date.parse(run.timestamp) < Date.parse("2026-12-22T00:00:00Z")))
+  ).flatMap(splitPerformanceRun)
     .sort((a, b) => a.timestamp.localeCompare(b.timestamp));
   const models = deriveModelTargets(chronologicalRuns);
   const targetSummaries = buildTargetSummaries(chronologicalRuns);
