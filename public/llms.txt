@@ -1,0 +1,10 @@
+# Orchard
+
+> Open-source local inference engine by The Proxy Company (C++23, custom Metal kernels, continuous batching, structured output, tool calling, multimodal input, and OpenAI-compatible HTTP serving).
+
+## Links
+
+- [Orchard Benchmarks](https://orchard.md/): Reproducible throughput, time-to-first-token, and concurrency benchmarks across open-weight models.
+- [Orchard Documentation](https://docs.theproxycompany.com/orchard/): Installation, Python client, Rust client, streaming, batching, structured output, and architecture.
+- [The Proxy Company](https://theproxycompany.com/): Maker of Proxy (a harness for the human) and Orchard.
+- [GitHub](https://github.com/TheProxyCompany): Open-source SDKs and engines.

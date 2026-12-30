@@ -44,7 +44,7 @@ const VALUE_PROPS = [
     label: "On-premise ready",
     title: "A practical path for sensitive deployments",
     body:
-      "Orchard is built for teams that need local AI near private data, internal systems, regulated workflows, or customer-owned hardware.",
+      "Orchard is built for teams that need local inference near private data, internal systems, regulated workflows, or customer-owned hardware.",
   },
   {
     label: "Production serving",
@@ -177,7 +177,7 @@ export default function App({ snapshot }: { snapshot?: string }) {
           <h1 id="hero-heading">Orchard</h1>
           <p className="tagline">Every Apple needs an Orchard.</p>
           <p className="lede">
-            Private, on-premise inference for teams that need useful local AI without
+            Private, on-premise inference for teams that need fast local models without
             moving sensitive data into a hosted model API. Orchard pairs custom Apple
             Silicon kernels with production serving features for structured,
             tool-using, multimodal applications.
@@ -262,7 +262,7 @@ export default function App({ snapshot }: { snapshot?: string }) {
         <section className="section use-case-section" aria-labelledby="use-case-heading">
           <div className="section-heading">
             <p className="eyebrow">Where it fits</p>
-            <h2 id="use-case-heading">For teams that need local AI to be operational</h2>
+            <h2 id="use-case-heading">For teams that need local inference in production</h2>
             <p>
               Orchard is strongest when privacy, latency, throughput, and application
               contracts all matter at the same time.
