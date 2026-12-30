@@ -190,9 +190,13 @@ export function titleCase(value: string): string {
     .join(" ");
 }
 
+export function known(value: unknown): value is string {
+  return typeof value === "string" && !!value.trim() && !/^unknown(?: device)?$/i.test(value.trim());
+}
+
 function metadataModelId(run: BenchmarkRun): string | null {
   const model = run.metadata?.model;
-  if (typeof model === "string" && model.trim()) return model.trim();
+  if (known(model)) return model.trim();
   const benchmarkName = run.metadata?.benchmark_name;
   if (typeof benchmarkName === "string") {
     for (const segment of benchmarkName.split(" - ")) {
@@ -215,10 +219,11 @@ export function extractRawModelId(run: BenchmarkRun): string | null {
     if (withoutTimestamp.startsWith(evalPrefix)) {
       const rest = withoutTimestamp.slice(evalPrefix.length);
       if (RUN_NAME_SUFFIX_RE.test(rest)) {
-        const body = rest.replace(RUN_NAME_SUFFIX_RE, "");
+        const body = rest.replace(RUN_NAME_SUFFIX_RE, "").trim();
+        if (!known(body)) return null;
         if (body.includes("/")) return body;
         const matches = KNOWN_MODEL_ORDER.filter(id => id.replaceAll("/", "_") === body);
-        return matches.length === 1 ? matches[0] : body || null;
+        return matches.length === 1 ? matches[0] : body;
       }
     }
   }

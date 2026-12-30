@@ -34,15 +34,17 @@ function firstMetricNumber(
 function validAccounting(metrics: Record<string, unknown>, size: number): boolean {
   if (metrics.requested_batch_size !== undefined && parseMetricNumber(metrics.requested_batch_size) !== size) return false;
   if (metrics.error_count !== undefined && parseMetricNumber(metrics.error_count) !== 0) return false;
-  if (size === 1 && metrics.completed_requests === undefined) return true;
-  const completed = parseMetricNumber(metrics.completed_requests);
+  const legacy = size === 1 && metrics.completed_requests === undefined;
+  if (metrics.repetitions === undefined) return legacy;
   const repetitions = parseMetricNumber(metrics.repetitions);
-  return completed !== null && Number.isSafeInteger(completed) && completed >= 1
-    && repetitions !== null && Number.isSafeInteger(repetitions) && repetitions >= 1
-    && completed === size * repetitions;
+  if (repetitions === null || !Number.isSafeInteger(repetitions) || repetitions < 1) return false;
+  if (legacy) return true;
+  const completed = parseMetricNumber(metrics.completed_requests);
+  return Number.isSafeInteger(completed) && completed === size * repetitions;
 }
 
 export type CellSelection = {
+  device?: string | null;
   batchSize?: number | null;
   promptLength?: number | null;
   maxPromptLength?: number | null;

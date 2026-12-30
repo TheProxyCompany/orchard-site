@@ -454,7 +454,7 @@ export default function Benchmarks({ data }: { data: BenchmarksTabData }) {
     </div>
   );
 
-  const paired = pairedRows(matchingRuns, matchingModels, selection);
+  const paired = pairedRows(chronologicalRuns, matchingModels, { ...selection, device: effectivePerformanceDevice });
   const rateLabel = effectiveBatchSize === 1 ? "Decode" : "End-to-end";
   const filterActions = (
     <div className="flex flex-wrap items-center justify-center gap-4 mt-4 px-1">
