@@ -1,3 +1,4 @@
+import type { CellSelection } from "./analytics";
 import type { BenchmarkRun } from '../types';
 import { extractModelId, type ModelTarget } from './models';
 
@@ -13,33 +14,44 @@ function known(value: unknown): value is string {
 
 // A dispatch attempt executes both targets serially on one runner. Device
 // descriptions alone cannot prove that two runs used the same physical Mac.
-export function pairedRows(runs: BenchmarkRun[], models: ModelTarget[]): string[][] {
+export function pairedRows(runs: BenchmarkRun[], models: ModelTarget[], selection: CellSelection = {}): string[][] {
   type Measurement = { rate: number; id: number };
-  type Pair = { labels: string[]; orchard_native?: Measurement; mlx_native?: Measurement };
-  const pairs = new Map<string, Pair>();
+  type Pair = { signature: string; labels: string[]; orchard_native?: Measurement; mlx_native?: Measurement };
+  const pairs = new Map<string, Pair | null>();
   for (const run of runs) {
     const attempt = run.metadata.comparison_id;
     if (!known(attempt) || !known(run.metadata.release) || run.evalName !== 'grid_sweep' || run.status !== 'success') continue;
     const model = extractModelId(run, models);
-    if (!model || !known(run.device)) continue;
+    if (!model || !known(run.device) || !known(run.hostname)) continue;
     for (const { targetName, metrics: m } of run.aggregates) {
       if (targetName !== 'orchard_native' && targetName !== 'mlx_native') continue;
+      const { requested_batch_size: requested, observed_concurrency: peak, completed_requests: completed } = m;
+      if (!positiveCount(requested) || !positiveCount(m.prompt_length)) continue;
+      if (selection.batchSize != null && requested !== selection.batchSize) continue;
+      if (selection.promptLength != null && m.prompt_length !== selection.promptLength) continue;
+      if (selection.maxPromptLength != null && m.prompt_length > selection.maxPromptLength) continue;
+      // An attempt has one measurement per engine and cell. Never pick a winner among retries.
+      const key = JSON.stringify([attempt, model, m.prompt_length, requested]);
+      const pair = pairs.get(key);
+      if (pair === null) continue;
+      pairs.set(key, null);
+      if (pair?.[targetName]) continue;
       const rate = m.batch_end_to_end_tok_per_sec;
       if (typeof rate !== 'number' || !Number.isFinite(rate) || rate <= 0) continue;
-      const { requested_batch_size: requested, observed_concurrency: peak, completed_requests: completed } = m;
-      if (!positiveCount(requested) || requested !== m.batch_size || !positiveCount(peak) || peak > requested) continue;
+      if (requested !== m.batch_size || !positiveCount(peak) || peak > requested) continue;
       if (!positiveCount(completed) || !positiveCount(m.repetitions) || completed !== requested * m.repetitions || m.error_count !== 0) continue;
-      if (!positiveCount(m.prompt_length) || !positiveCount(m.generated_tokens)) continue;
+      if (!positiveCount(m.generated_tokens) || typeof m.suppress_eos !== 'boolean') continue;
+      if (typeof m.temperature !== 'number' || !Number.isFinite(m.temperature) || m.temperature < 0) continue;
+      if (typeof m.top_p !== 'number' || !Number.isFinite(m.top_p) || m.top_p < 0 || m.top_p > 1) continue;
       if (m.batch_mode !== (requested === 1 ? 'single_stream' : 'native_batch')) continue;
       if (typeof m.workload_sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(m.workload_sha256)) continue;
-      const labels = [run.device, model, m.prompt_length, requested, peak, completed, m.error_count].map(String);
-      const key = JSON.stringify([attempt, run.metadata.release, run.hostname, ...labels, m.workload_sha256,
+      const labels = [run.device.trim(), model, m.prompt_length, requested, peak, completed, m.error_count].map(String);
+      const signature = JSON.stringify([run.metadata.release, run.hostname.trim(), ...labels, m.workload_sha256,
         m.generated_tokens, m.repetitions, m.temperature, m.top_p, m.suppress_eos]);
-      const pair: Pair = pairs.get(key) ?? { labels };
-      pair[targetName] = { rate, id: run.id };
-      pairs.set(key, pair);
+      if (pair && pair.signature !== signature) continue;
+      pairs.set(key, { ...pair, signature, labels, [targetName]: { rate, id: run.id } });
     }
   }
-  return [...pairs.values()].flatMap(({ labels, orchard_native: a, mlx_native: b }) =>
+  return [...pairs.values()].filter(pair => pair !== null).flatMap(({ labels, orchard_native: a, mlx_native: b }) =>
     a && b ? [[...labels, a.rate.toFixed(2), b.rate.toFixed(2), `${a.id} / ${b.id}`]] : []);
 }

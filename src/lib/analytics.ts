@@ -9,7 +9,8 @@ function average(values: number[]): number | null {
 }
 
 function parseMetricNumber(value: unknown): number | null {
-  const parsed = Number(value ?? NaN);
+  if (typeof value !== "number" && !(typeof value === "string" && value.trim())) return null;
+  const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : null;
 }
 
@@ -27,13 +28,15 @@ function firstMetricNumber(
   return null;
 }
 
+export type CellSelection = {
+  batchSize?: number | null;
+  promptLength?: number | null;
+  maxPromptLength?: number | null;
+};
+
 export function summarizeBenchmarkRun(
   run: BenchmarkRun,
-  options?: {
-    batchSize?: number | null;
-    promptLength?: number | null;
-    maxPromptLength?: number | null;
-  },
+  options?: CellSelection,
 ): {
   score: number | null;
   throughput: number | null;
@@ -57,24 +60,23 @@ export function summarizeBenchmarkRun(
     }
 
     const score = firstMetricNumber(aggregate.metrics, ["score"]);
-    const throughput = options?.batchSize && options.batchSize > 1
-      ? firstMetricNumber(aggregate.metrics, ["batch_end_to_end_tok_per_sec"])
-      : Number(aggregate.metrics.batch_size) > 1 ? null
-      : "batch_decode_tok_per_sec" in aggregate.metrics
-      ? firstMetricNumber(aggregate.metrics, ["batch_decode_tok_per_sec"])
-      : firstMetricNumber(aggregate.metrics, [
-      "tok_per_sec_avg",
-      "tokens_per_second",
-      "tok_per_sec",
-    ]);
+    if (score !== null) scoreValues.push(score);
+
+    const m = aggregate.metrics;
+    const size = parseMetricNumber(m.batch_size);
+    if (size === null || !Number.isSafeInteger(size) || size < 1) continue;
+    if (m.error_count !== undefined && parseMetricNumber(m.error_count) !== 0) continue;
+    const peak = m.observed_concurrency ?? m.concurrency;
+    const concurrency = peak == null && size === 1 ? 1 : parseMetricNumber(peak);
+    if (concurrency === null || !Number.isSafeInteger(concurrency) || concurrency < 1 || concurrency > size) continue;
+    const throughput = size > 1
+      ? options?.batchSize ? parseMetricNumber(m.batch_end_to_end_tok_per_sec) : null
+      : "batch_decode_tok_per_sec" in m ? parseMetricNumber(m.batch_decode_tok_per_sec)
+      : firstMetricNumber(m, ["tok_per_sec_avg", "tokens_per_second", "tok_per_sec"]);
     const ttftMs = firstMetricNumber(aggregate.metrics, ["ttft_avg_ms", "ttft_ms"]);
     const ttftSeconds = firstMetricNumber(aggregate.metrics, ["ttft_avg_s", "ttft_s"]);
 
-    if (score !== null) {
-      scoreValues.push(score);
-    }
-
-    if (throughput !== null) {
+    if (throughput !== null && throughput > 0) {
       throughputValues.push(throughput);
     }
 

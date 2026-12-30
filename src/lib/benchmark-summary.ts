@@ -1,5 +1,5 @@
 import type { BenchmarkAggregate, BenchmarkRun, BenchmarksTabData } from "../types";
-import { summarizeBenchmarkRun } from "./analytics";
+import { type CellSelection, summarizeBenchmarkRun } from "./analytics";
 import type { ReleaseMarker } from "./chart";
 import { titleCase, deriveModelTargets, deriveModelFamilies, splitPerformanceRun, extractRunModelIds, type ModelTarget } from "./models";
 export const OVERVIEW_MAX_PROMPT_LENGTH = 512;
@@ -67,10 +67,6 @@ const EVAL_LABELS: Record<string, string> = {
   grid_sweep: "Grid Sweep",
 };
 
-export function hasPlottableOverviewThroughput(run: BenchmarkRun): boolean {
-  return run.evalName === "grid_sweep" && summarizeBenchmarkRun(run, overview).throughput !== null;
-}
-
 const DEFAULT_MODEL_BY_FAMILY: Record<string, string> = {
   Gemma: "google/gemma-4-E2B-it",
   Llama: "meta-llama/Llama-3.1-8B-Instruct",
@@ -87,14 +83,14 @@ const DEFAULT_MODEL_BY_FAMILY: Record<string, string> = {
 export function representativeModels(
   targets: ModelTarget[],
   runs: BenchmarkRun[],
-  options?: { mode?: "performance" | "quality" },
+  options?: { mode?: "performance" | "quality"; selection?: CellSelection },
 ): ModelTarget[] {
   const mode = options?.mode ?? "performance";
   const latestByModel = new Map<string, string>();
   for (const run of runs) {
     if ((mode === "performance") !== (run.evalName === "grid_sweep")) continue;
     for (const sample of splitPerformanceRun(run)) {
-      if (mode === "performance" && !hasPlottableOverviewThroughput(sample)) continue;
+      if (mode === "performance" && summarizeBenchmarkRun(sample, options?.selection ?? overview).throughput === null) continue;
       for (const id of extractRunModelIds(sample)) {
         const prev = latestByModel.get(id);
         if (!prev || sample.timestamp > prev) latestByModel.set(id, sample.timestamp);

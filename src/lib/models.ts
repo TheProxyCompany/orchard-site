@@ -191,6 +191,8 @@ export function titleCase(value: string): string {
 }
 
 function metadataModelId(run: BenchmarkRun): string | null {
+  const model = run.metadata?.model;
+  if (typeof model === "string" && model.trim()) return model.trim();
   const benchmarkName = run.metadata?.benchmark_name;
   if (typeof benchmarkName === "string") {
     for (const segment of benchmarkName.split(" - ")) {
@@ -214,12 +216,9 @@ export function extractRawModelId(run: BenchmarkRun): string | null {
       const rest = withoutTimestamp.slice(evalPrefix.length);
       if (RUN_NAME_SUFFIX_RE.test(rest)) {
         const body = rest.replace(RUN_NAME_SUFFIX_RE, "");
-        const sep = body.indexOf("_");
-        if (sep > 0 && sep < body.length - 1) {
-          const org = body.slice(0, sep);
-          const model = body.slice(sep + 1);
-          if (org && model) return `${org}/${model}`;
-        }
+        if (body.includes("/")) return body;
+        const matches = KNOWN_MODEL_ORDER.filter(id => id.replaceAll("/", "_") === body);
+        return matches.length === 1 ? matches[0] : body || null;
       }
     }
   }
@@ -329,6 +328,6 @@ export function splitPerformanceRun(run: BenchmarkRun): BenchmarkRun[] {
     groups.set(key, group);
   }
   return [...groups].map(([id, aggregates]) => ({
-    ...run, aggregates, metadata: { ...run.metadata, benchmark_name: id },
+    ...run, aggregates, metadata: { ...run.metadata, benchmark_name: id, model: id },
   }));
 }
