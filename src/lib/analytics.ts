@@ -45,6 +45,7 @@ function validAccounting(metrics: Record<string, unknown>, size: number): boolea
 
 export type CellSelection = {
   device?: string | null;
+  deviceLabel?: string | null;
   batchSize?: number | null;
   promptLength?: number | null;
   maxPromptLength?: number | null;
@@ -63,22 +64,18 @@ export function summarizeBenchmarkRun(
   const ttftValues: number[] = [];
 
   for (const aggregate of run.aggregates) {
-    if (options?.batchSize !== undefined && options.batchSize !== null) {
-      const bs = firstMetricNumber(aggregate.metrics, ["batch_size"]);
-      if (bs !== options.batchSize) continue;
+    const m = aggregate.metrics;
+    if (options?.batchSize != null && parseMetricNumber(m.batch_size) !== options.batchSize) continue;
+    if (m.prompt_length !== undefined || options?.promptLength != null || options?.maxPromptLength != null) {
+      const pl = parseMetricNumber(m.prompt_length);
+      if (pl === null || !Number.isInteger(pl) || pl <= 0) continue;
+      if (options?.promptLength != null && pl !== options.promptLength) continue;
+      if (options?.maxPromptLength != null && pl > options.maxPromptLength) continue;
     }
 
-    const pl = firstMetricNumber(aggregate.metrics, ["prompt_length"]);
-    if (options?.promptLength !== undefined && options.promptLength !== null) {
-      if (pl !== options.promptLength) continue;
-    } else if (options?.maxPromptLength !== undefined && options.maxPromptLength !== null) {
-      if (pl === null || pl <= 0 || pl > options.maxPromptLength) continue;
-    }
-
-    const score = firstMetricNumber(aggregate.metrics, ["score"]);
+    const score = parseMetricNumber(m.score);
     if (score !== null) scoreValues.push(score);
 
-    const m = aggregate.metrics;
     const size = parseMetricNumber(m.batch_size);
     if (size === null || !Number.isSafeInteger(size) || size < 1) continue;
     if (!validAccounting(m, size)) continue;

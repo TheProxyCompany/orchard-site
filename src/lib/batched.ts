@@ -56,8 +56,8 @@ export function pairedRows(runs: BenchmarkRun[], models: ModelTarget[], selectio
       if (typeof m.top_p !== 'number' || !Number.isFinite(m.top_p) || m.top_p < 0 || m.top_p > 1) continue;
       if (m.batch_mode !== (requested === 1 ? 'single_stream' : 'native_batch')) continue;
       if (typeof m.workload_sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(m.workload_sha256)) continue;
-      const labels = [device, model, m.prompt_length, requested, peak, completed, m.error_count].map(String);
-      const signature = JSON.stringify([run.metadata.release, ...labels, m.workload_sha256,
+      const labels = [label, model, m.prompt_length, requested, peak, completed, m.error_count].map(String);
+      const signature = JSON.stringify([run.metadata.release, device, ...labels, m.workload_sha256,
         m.generated_tokens, m.repetitions, m.temperature, m.top_p, m.suppress_eos]);
       if (pair && pair.signature !== signature) continue;
       pairs.set(key, { ...pair, attempt, prompt: m.prompt_length, batch: requested, signature, labels, [targetName]: { rate, id: run.id } });
@@ -69,7 +69,8 @@ export function pairedRows(runs: BenchmarkRun[], models: ModelTarget[], selectio
     const { attempt, prompt, batch, labels, orchard_native: a, mlx_native: b } = pair;
     const runner = runners.get(attempt);
     if (!runner || !allowed.has(labels[1])) continue;
-    if (selection.device != null && selection.device !== runner.device && selection.device !== runner.label) continue;
+    if (selection.device != null && selection.device !== runner.device) continue;
+    if (selection.deviceLabel != null && selection.deviceLabel !== runner.label) continue;
     if (selection.batchSize != null && batch !== selection.batchSize) continue;
     if (selection.promptLength != null && prompt !== selection.promptLength) continue;
     if (selection.maxPromptLength != null && prompt > selection.maxPromptLength) continue;
