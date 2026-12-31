@@ -47,7 +47,6 @@ export const EVAL_ORDER = [
   "bfcl",
   "ruler",
   "mt_bench_101",
-  "mcp_bench",
   "json_schema_bench",
   "docvqa",
   "chartqa",
