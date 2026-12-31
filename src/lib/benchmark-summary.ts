@@ -47,12 +47,15 @@ export const EVAL_ORDER = [
   "bfcl",
   "ruler",
   "mt_bench_101",
-  "mcp_bench",
   "json_schema_bench",
   "docvqa",
   "chartqa",
   "refcoco_m",
 ];
+
+// Evaluations held off the public quality charts, tables, and snapshots while
+// their results are rebuilt. Feed rows and labels stay intact for the rebuild.
+export const HIDDEN_QUALITY_EVALS: ReadonlySet<string> = new Set(["mcp_bench"]);
 
 const EVAL_LABELS: Record<string, string> = {
   mmlu_pro: "MMLU-Pro",
@@ -92,6 +95,7 @@ export function representativeModels(
   const mode = options?.mode ?? "performance";
   const latestByModel = new Map<string, string>();
   for (const run of runs) {
+    if (HIDDEN_QUALITY_EVALS.has(run.evalName)) continue;
     if ((mode === "performance") !== (run.evalName === "grid_sweep")) continue;
     for (const sample of splitPerformanceRun(run)) {
       if (mode === "performance" && !hasPlottableOverviewThroughput(sample)) continue;
@@ -332,6 +336,7 @@ export function buildQualityDataIndex(
   const qualityData = new Map<string, Map<string, { runId: number; score: number }[]>>();
   for (const item of targetSummaries) {
     if (item.summary.score === null || !isPrimaryQualityRun(item.run) || !modelIds.has(item.targetName)) continue;
+    if (HIDDEN_QUALITY_EVALS.has(item.run.evalName)) continue;
     let evalMap = qualityData.get(item.run.evalName);
     if (!evalMap) {
       evalMap = new Map();
@@ -348,7 +353,7 @@ export function buildQualityDataIndex(
 }
 
 export function sortQualityEvals(evalNames: Iterable<string>): string[] {
-  return Array.from(evalNames).sort((a, b) => {
+  return Array.from(evalNames).filter((evalName) => !HIDDEN_QUALITY_EVALS.has(evalName)).sort((a, b) => {
     const idxA = EVAL_ORDER.indexOf(a);
     const idxB = EVAL_ORDER.indexOf(b);
     if (idxA !== -1 && idxB !== -1) return idxA - idxB;
@@ -359,7 +364,11 @@ export function sortQualityEvals(evalNames: Iterable<string>): string[] {
 }
 
 export function buildBenchmarkSnapshotSummary(data: BenchmarksTabData) {
-  const runs = new Map([...data.overviewRuns ?? [], ...data.runs].map(run => [run.id, run]));
+  // Drop hidden evals before deriving models, families, and representatives so a
+  // hidden row cannot pick a family representative or leak a hidden-only model.
+  const runs = new Map([...data.overviewRuns ?? [], ...data.runs]
+    .filter((run) => !HIDDEN_QUALITY_EVALS.has(run.evalName))
+    .map(run => [run.id, run]));
   const chronologicalRuns = [...runs.values()].flatMap(splitPerformanceRun)
     .sort((a, b) => a.timestamp.localeCompare(b.timestamp));
   const models = deriveModelTargets(chronologicalRuns);
