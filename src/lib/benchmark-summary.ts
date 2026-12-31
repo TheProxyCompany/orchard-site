@@ -95,6 +95,7 @@ export function representativeModels(
   const mode = options?.mode ?? "performance";
   const latestByModel = new Map<string, string>();
   for (const run of runs) {
+    if (HIDDEN_QUALITY_EVALS.has(run.evalName)) continue;
     if ((mode === "performance") !== (run.evalName === "grid_sweep")) continue;
     for (const sample of splitPerformanceRun(run)) {
       if (mode === "performance" && !hasPlottableOverviewThroughput(sample)) continue;
@@ -363,7 +364,11 @@ export function sortQualityEvals(evalNames: Iterable<string>): string[] {
 }
 
 export function buildBenchmarkSnapshotSummary(data: BenchmarksTabData) {
-  const runs = new Map([...data.overviewRuns ?? [], ...data.runs].map(run => [run.id, run]));
+  // Drop hidden evals before deriving models, families, and representatives so a
+  // hidden row cannot pick a family representative or leak a hidden-only model.
+  const runs = new Map([...data.overviewRuns ?? [], ...data.runs]
+    .filter((run) => !HIDDEN_QUALITY_EVALS.has(run.evalName))
+    .map(run => [run.id, run]));
   const chronologicalRuns = [...runs.values()].flatMap(splitPerformanceRun)
     .sort((a, b) => a.timestamp.localeCompare(b.timestamp));
   const models = deriveModelTargets(chronologicalRuns);
