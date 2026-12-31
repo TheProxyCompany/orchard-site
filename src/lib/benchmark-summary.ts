@@ -53,6 +53,10 @@ export const EVAL_ORDER = [
   "refcoco_m",
 ];
 
+// Evaluations held off the public quality charts, tables, and snapshots while
+// their results are rebuilt. Feed rows and labels stay intact for the rebuild.
+export const HIDDEN_QUALITY_EVALS: ReadonlySet<string> = new Set(["mcp_bench"]);
+
 const EVAL_LABELS: Record<string, string> = {
   mmlu_pro: "MMLU-Pro",
   bfcl: "BFCL",
@@ -331,6 +335,7 @@ export function buildQualityDataIndex(
   const qualityData = new Map<string, Map<string, { runId: number; score: number }[]>>();
   for (const item of targetSummaries) {
     if (item.summary.score === null || !isPrimaryQualityRun(item.run) || !modelIds.has(item.targetName)) continue;
+    if (HIDDEN_QUALITY_EVALS.has(item.run.evalName)) continue;
     let evalMap = qualityData.get(item.run.evalName);
     if (!evalMap) {
       evalMap = new Map();
@@ -347,7 +352,7 @@ export function buildQualityDataIndex(
 }
 
 export function sortQualityEvals(evalNames: Iterable<string>): string[] {
-  return Array.from(evalNames).sort((a, b) => {
+  return Array.from(evalNames).filter((evalName) => !HIDDEN_QUALITY_EVALS.has(evalName)).sort((a, b) => {
     const idxA = EVAL_ORDER.indexOf(a);
     const idxB = EVAL_ORDER.indexOf(b);
     if (idxA !== -1 && idxB !== -1) return idxA - idxB;
