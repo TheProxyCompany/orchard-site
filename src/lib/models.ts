@@ -190,7 +190,13 @@ export function titleCase(value: string): string {
     .join(" ");
 }
 
+export function known(value: unknown): value is string {
+  return typeof value === "string" && !!value.trim() && !/^unknown(?: device)?$/i.test(value.trim());
+}
+
 function metadataModelId(run: BenchmarkRun): string | null {
+  const model = run.metadata?.model;
+  if (known(model)) return model.trim();
   const benchmarkName = run.metadata?.benchmark_name;
   if (typeof benchmarkName === "string") {
     for (const segment of benchmarkName.split(" - ")) {
@@ -207,19 +213,19 @@ export function extractRawModelId(run: BenchmarkRun): string | null {
   if (explicit) return explicit.targetName;
   const metadataId = metadataModelId(run);
   if (metadataId) return metadataId;
+  // Only legacy runs lack both fields. PES run names collapse slashes into underscores.
+  if (run.metadata?.comparison_id != null || run.metadata?.model != null) return null;
   if (run.runName && run.evalName) {
     const withoutTimestamp = run.runName.replace(RUN_NAME_PREFIX_RE, "");
     const evalPrefix = `${run.evalName}_`;
     if (withoutTimestamp.startsWith(evalPrefix)) {
       const rest = withoutTimestamp.slice(evalPrefix.length);
       if (RUN_NAME_SUFFIX_RE.test(rest)) {
-        const body = rest.replace(RUN_NAME_SUFFIX_RE, "");
-        const sep = body.indexOf("_");
-        if (sep > 0 && sep < body.length - 1) {
-          const org = body.slice(0, sep);
-          const model = body.slice(sep + 1);
-          if (org && model) return `${org}/${model}`;
-        }
+        const body = rest.replace(RUN_NAME_SUFFIX_RE, "").trim();
+        if (!known(body)) return null;
+        if (body.includes("/")) return body;
+        const matches = KNOWN_MODEL_ORDER.filter(id => id.replaceAll("/", "_") === body);
+        return matches.length === 1 ? matches[0] : body;
       }
     }
   }
@@ -329,6 +335,6 @@ export function splitPerformanceRun(run: BenchmarkRun): BenchmarkRun[] {
     groups.set(key, group);
   }
   return [...groups].map(([id, aggregates]) => ({
-    ...run, aggregates, metadata: { ...run.metadata, benchmark_name: id },
+    ...run, aggregates, metadata: { ...run.metadata, benchmark_name: id, model: id },
   }));
 }

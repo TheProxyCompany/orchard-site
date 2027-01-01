@@ -1,3 +1,4 @@
+import { batchHeaders, pairedRows } from "../lib/batched";
 import { useState, useEffect, useMemo } from "preact/hooks";
 import type { ChartData, ChartOptions } from "chart.js";
 import ChartCard from "../components/ChartCard";
@@ -6,8 +7,8 @@ import { createBaseChartOptions, releaseMarkersPlugin, type ReleaseMarker } from
 import { clamp, formatMonthDayTime, formatPercent, cx } from "../lib/format";
 import type { BenchmarkRun, BenchmarksTabData } from "../types";
 import { extractModelId, modelMatchesFilters } from "../lib/models";
-import { type PerformanceTarget, buildBenchmarkSnapshotSummary, derivePerformanceDeviceCoverage, deviceLabel,
-  formatEvalName, isPrimaryQualityRun, representativeModels, overview, OVERVIEW_MAX_PROMPT_LENGTH } from "../lib/benchmark-summary";
+import { type PerformanceTarget, buildBenchmarkSnapshotSummary, derivePerformanceDeviceCoverage, derivePerformanceTargets, deviceLabel,
+  formatEvalName, isPrimaryQualityRun, representativeModels, OVERVIEW_MAX_PROMPT_LENGTH } from "../lib/benchmark-summary";
 
 const RELEASE_CHART_PLUGINS = [releaseMarkersPlugin];
 function getScoreSurfaceStyle(score: number) {
@@ -59,9 +60,9 @@ function withoutChartLegend(options: ChartOptions<"line">): ChartOptions<"line">
 
 export default function Benchmarks({ data }: { data: BenchmarksTabData }) {
   const { chronologicalRuns, models: MODEL_TARGETS, modelFamilies, releaseMarkers, targetSummaries,
-    performanceTargets, qualityData, qualityEvals } = useMemo(() => buildBenchmarkSnapshotSummary(data), [data]);
+    performanceTargets: overviewTargets, qualityData, qualityEvals } = useMemo(() => buildBenchmarkSnapshotSummary(data), [data]);
   const releaseChartPlugins = releaseMarkers.length > 0 ? RELEASE_CHART_PLUGINS : undefined;
-  const performanceTargetIds = new Set(performanceTargets.map(target => target.id));
+  const performanceTargetIds = new Set(overviewTargets.map(target => target.id));
   const [selectedFamily, setSelectedFamily] = useState<string | null>(null);
   const [selectedVersion, setSelectedVersion] = useState<string | null>(null);
   const [selectedSize, setSelectedSize] = useState<string | null>(null);
@@ -79,29 +80,20 @@ export default function Benchmarks({ data }: { data: BenchmarksTabData }) {
     variant: selectedVariant,
   };
   const hasSpecificModelSelection = selectedFamily !== null && selectedVersion !== null && selectedSize !== null;
-  const visibleModels = selectedFamily === null
-    ? representativeModels(MODEL_TARGETS, chronologicalRuns, { mode: selectedMode })
+  const matchingModels = selectedFamily === null ? MODEL_TARGETS
     : MODEL_TARGETS.filter((model) => modelMatchesFilters(model, selectedFamilyFilters));
-  const visibleModelIds = new Set(visibleModels.map((model) => model.id));
-  const visibleRuns = chronologicalRuns.filter((run) => {
-    const model = extractModelId(run, MODEL_TARGETS);
-    return !model || visibleModelIds.has(model);
-  });
-  const visibleRunSet = new Set(visibleRuns);
-  const qualityRuns = visibleRuns.filter(isPrimaryQualityRun);
-  const qualityRunIds = new Set(qualityRuns.map((run) => run.id));
-  const performanceDeviceCoverage = derivePerformanceDeviceCoverage(targetSummaries, visibleRunSet, performanceTargetIds);
-  const performanceDeviceOptions = performanceDeviceCoverage.map((item) => item.device);
+  const matchingGrid = chronologicalRuns.filter(run =>
+    run.evalName === "grid_sweep" && extractModelId(run, matchingModels) !== null,
+  );
+  const performanceDeviceCoverage = derivePerformanceDeviceCoverage(targetSummaries, new Set(matchingGrid), performanceTargetIds);
+  const performanceDeviceOptions = [...new Set([
+    ...performanceDeviceCoverage.map(item => item.device),
+    ...matchingGrid.map(deviceLabel),
+  ])];
   const defaultPerformanceDevice = performanceDeviceOptions[0] ?? null;
   const effectivePerformanceDevice = selectedPerformanceDevice && performanceDeviceOptions.includes(selectedPerformanceDevice)
     ? selectedPerformanceDevice
     : defaultPerformanceDevice;
-  const performanceRuns = visibleRuns.filter((run) =>
-    !effectivePerformanceDevice || deviceLabel(run) === effectivePerformanceDevice,
-  );
-  const performanceRunSet = new Set(performanceRuns);
-  const visibleOverviewRuns = performanceRuns;
-
   const familyModels = selectedFamily ? MODEL_TARGETS.filter((model) => model.family === selectedFamily) : MODEL_TARGETS;
   const versionOptions = Array.from(new Set(familyModels.map((model) => model.version))).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
   const sizeOptions = Array.from(new Set(familyModels.filter((model) => !selectedVersion || model.version === selectedVersion).map((model) => model.size)))
@@ -112,35 +104,44 @@ export default function Benchmarks({ data }: { data: BenchmarksTabData }) {
     .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
   const validSelectedEval = selectedQualityEval && qualityEvals.includes(selectedQualityEval) ? selectedQualityEval : null;
 
-  const availableBatchSizes = new Set<number>();
-  const availablePromptLengths = new Set<number>();
-  for (const item of targetSummaries) {
-    if (!performanceRunSet.has(item.run)) continue;
-    if (item.run.evalName === "grid_sweep") {
-      for (const aggregate of item.aggregates) {
-        let bs: number | null = null;
-        if ("batch_size" in aggregate.metrics) {
-          const parsed = Number(aggregate.metrics.batch_size);
-          if (!isNaN(parsed) && parsed > 0) {
-            bs = parsed;
-            availableBatchSizes.add(bs);
-          }
-        }
-        if (bs === selectedBatchSize && "prompt_length" in aggregate.metrics) {
-          const pl = Number(aggregate.metrics.prompt_length);
-          if (!isNaN(pl) && pl > 0) availablePromptLengths.add(pl);
-        }
-      }
+  const matchingRuns = matchingGrid.filter(run => !effectivePerformanceDevice || deviceLabel(run) === effectivePerformanceDevice);
+  const lengthsByBatch = new Map<number, Set<number>>();
+  for (const run of matchingRuns) {
+    for (const { metrics } of run.aggregates) {
+      const size = Number(metrics.batch_size);
+      const length = Number(metrics.prompt_length);
+      if (!Number.isSafeInteger(size) || size < 1 || !Number.isSafeInteger(length) || length < 1) continue;
+      const lengths = lengthsByBatch.get(size) ?? new Set<number>();
+      lengths.add(length);
+      lengthsByBatch.set(size, lengths);
     }
   }
-  const sortedBatchSizes = Array.from(availableBatchSizes).sort((a, b) => a - b);
-  const sortedPromptLengths = Array.from(availablePromptLengths).sort((a, b) => a - b);
+  const sortedBatchSizes = [...lengthsByBatch.keys()].sort((a, b) => a - b);
+  const effectiveBatchSize = lengthsByBatch.has(selectedBatchSize) ? selectedBatchSize : sortedBatchSizes[0] ?? 1;
+  const sortedPromptLengths = [...(lengthsByBatch.get(effectiveBatchSize) ?? [])].sort((a, b) => a - b);
+  const effectivePromptLength = selectedPromptLength !== null && sortedPromptLengths.includes(selectedPromptLength)
+    ? selectedPromptLength : null;
+  const selection = {
+    batchSize: effectiveBatchSize,
+    promptLength: effectivePromptLength,
+    maxPromptLength: effectivePromptLength === null ? OVERVIEW_MAX_PROMPT_LENGTH : null,
+  };
 
-  useEffect(() => {
-    if (selectedPromptLength !== null && !availablePromptLengths.has(selectedPromptLength)) {
-      setSelectedPromptLength(null);
-    }
-  }, [selectedBatchSize, selectedPromptLength, availablePromptLengths.size]);
+  const visibleModels = selectedFamily === null
+    ? representativeModels(MODEL_TARGETS, selectedMode === "performance" ? matchingRuns : chronologicalRuns, { mode: selectedMode, selection })
+    : matchingModels;
+  const visibleModelIds = new Set(visibleModels.map((model) => model.id));
+  const visibleRuns = chronologicalRuns.filter((run) => {
+    const model = extractModelId(run, MODEL_TARGETS);
+    return !model || visibleModelIds.has(model);
+  });
+  const qualityRuns = visibleRuns.filter(isPrimaryQualityRun);
+  const qualityRunIds = new Set(qualityRuns.map((run) => run.id));
+  const performanceRuns = visibleRuns.filter((run) =>
+    !effectivePerformanceDevice || deviceLabel(run) === effectivePerformanceDevice,
+  );
+  const performanceRunSet = new Set(performanceRuns);
+  const visibleOverviewRuns = performanceRuns;
 
   useEffect(() => {
     if (selectedVersion && !versionOptions.includes(selectedVersion)) setSelectedVersion(null);
@@ -335,27 +336,15 @@ export default function Benchmarks({ data }: { data: BenchmarksTabData }) {
     );
   };
 
+  const selectedSummaries = targetSummaries
+    .filter(item => item.run.evalName === "grid_sweep" && performanceRunSet.has(item.run))
+    .map(item => ({ ...item, summary: summarizeBenchmarkRun({ ...item.run, aggregates: item.aggregates }, selection) }));
+  const performanceTargets = derivePerformanceTargets(selectedSummaries);
   const performanceData = new Map<string, Map<BenchmarkRun, { throughput: number | null; ttft: number | null }>>();
-  
-  for (const item of targetSummaries) {
-    if (!performanceRunSet.has(item.run)) continue;
-    if (item.run.evalName === "grid_sweep" && performanceTargetIds.has(item.targetName)) {
-      if (!performanceData.has(item.targetName)) {
-        performanceData.set(item.targetName, new Map());
-      }
-      const isOverview = !hasSpecificModelSelection;
-      const perfSummary = summarizeBenchmarkRun(
-        { ...item.run, aggregates: item.aggregates },
-        isOverview ? overview : {
-          batchSize: selectedBatchSize, promptLength: selectedPromptLength,
-          maxPromptLength: selectedPromptLength === null ? OVERVIEW_MAX_PROMPT_LENGTH : null,
-        }
-      );
-      performanceData.get(item.targetName)!.set(item.run, {
-        throughput: perfSummary.throughput,
-        ttft: perfSummary.ttftMs,
-      });
-    }
+  for (const { targetName, run, summary } of selectedSummaries) {
+    const points = performanceData.get(targetName) ?? new Map();
+    points.set(run, { throughput: summary.throughput, ttft: summary.ttftMs });
+    performanceData.set(targetName, points);
   }
 
   const gridSweepRuns = performanceRuns.filter((run) => run.evalName === "grid_sweep");
@@ -465,6 +454,8 @@ export default function Benchmarks({ data }: { data: BenchmarksTabData }) {
     </div>
   );
 
+  const paired = pairedRows(chronologicalRuns, matchingModels, { ...selection, deviceLabel: effectivePerformanceDevice });
+  const rateLabel = effectiveBatchSize === 1 ? "Decode" : "End-to-end";
   const filterActions = (
     <div className="flex flex-wrap items-center justify-center gap-4 mt-4 px-1">
       {selectedFamily && versionOptions.length > 1 && (
@@ -573,7 +564,7 @@ export default function Benchmarks({ data }: { data: BenchmarksTabData }) {
           </div>
         </div>
       )}
-      {sortedBatchSizes.length > 1 && (
+      {sortedBatchSizes.length > 0 && (
         <div className="flex items-center gap-2">
           <span className="text-[0.75rem] text-muted font-medium">Batch</span>
           <div className="flex flex-wrap p-0.5 bg-white/[0.02] border border-white/5 rounded-lg">
@@ -583,7 +574,7 @@ export default function Benchmarks({ data }: { data: BenchmarksTabData }) {
                 onClick={() => setSelectedBatchSize(bs)}
                 className={cx(
                   "px-2.5 py-1 text-[0.75rem] font-medium rounded-[0.35rem] transition-all",
-                  selectedBatchSize === bs
+                  effectiveBatchSize === bs
                     ? "bg-white/10 text-white shadow-sm"
                     : "text-muted hover:text-zinc-300 hover:bg-white/5",
                 )}
@@ -602,7 +593,7 @@ export default function Benchmarks({ data }: { data: BenchmarksTabData }) {
               onClick={() => setSelectedPromptLength(null)}
               className={cx(
                 "px-2.5 py-1 text-[0.75rem] font-medium rounded-[0.35rem] transition-all",
-                selectedPromptLength === null
+                effectivePromptLength === null
                   ? "bg-white/10 text-white shadow-sm"
                   : "text-muted hover:text-zinc-300 hover:bg-white/5",
               )}
@@ -615,7 +606,7 @@ export default function Benchmarks({ data }: { data: BenchmarksTabData }) {
                 onClick={() => setSelectedPromptLength(pl)}
                 className={cx(
                   "px-2.5 py-1 text-[0.75rem] font-medium rounded-[0.35rem] transition-all",
-                  selectedPromptLength === pl
+                  effectivePromptLength === pl
                     ? "bg-white/10 text-white shadow-sm"
                     : "text-muted hover:text-zinc-300 hover:bg-white/5",
                 )}
@@ -693,6 +684,19 @@ export default function Benchmarks({ data }: { data: BenchmarksTabData }) {
           </div>
 
           <div className="flex-1 min-w-0">
+            {selectedMode === "performance" && <>
+              {filterActions}
+              <section className="my-6 rounded-xl border border-white/10 p-4">
+                <h3 className="font-semibold">Batched Throughput</h3>
+                <p className="my-2 text-sm text-muted">Each pair uses the same Mac and workload. Peak counts overlapping requests or active output streams. Completed decode requests and errors cover all repetitions per engine. Rates include prompt processing.</p>
+                {paired.length ? <div className="overflow-x-auto"><table className="w-full text-sm tabular-nums">
+                  <thead><tr>{batchHeaders.map(label => <th key={label} className="p-2 text-left">{label}</th>)}</tr></thead>
+                  <tbody>{paired.map(row => <tr key={JSON.stringify(row)} className="border-t border-white/10">
+                    {row.map((value, i) => <td key={i} className="p-2 whitespace-nowrap">{value}</td>)}
+                  </tr>)}</tbody>
+                </table></div> : <p className="text-sm">No matched Orchard and MLX runs for this selection yet.</p>}
+              </section>
+            </>}
             {selectedMode === "performance" ? (
               !hasSpecificModelSelection ? (
                 <div>
@@ -766,7 +770,7 @@ export default function Benchmarks({ data }: { data: BenchmarksTabData }) {
                         >
                           <ChartCard
                             title={model.name}
-                            subtext="Throughput (tok/s) · Batch 1"
+                            subtext={`${rateLabel} (tok/s) · Batch ${effectiveBatchSize}`}
                             type="line"
                             data={sparklineData}
                             options={sparklineOptionsWithMarkers}
@@ -806,7 +810,7 @@ export default function Benchmarks({ data }: { data: BenchmarksTabData }) {
                       </div>
                       <div className="grid gap-6 xl:grid-cols-2 flex-1">
                         <ChartCard
-                          title="Throughput"
+                          title={`${rateLabel} throughput · Batch ${effectiveBatchSize}`}
                           subtext={`Tokens per second over time. ${currentModelName}. Higher is better.`}
                           type="line"
                           data={throughputData}
@@ -822,7 +826,6 @@ export default function Benchmarks({ data }: { data: BenchmarksTabData }) {
                           plugins={releaseChartPlugins}
                         />
                       </div>
-                      {filterActions}
                     </>
                   )}
                 </div>
