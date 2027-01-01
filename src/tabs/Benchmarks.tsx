@@ -306,7 +306,7 @@ export default function Benchmarks({ data }: { data: BenchmarksTabData }) {
                 style={getScoreSurfaceStyle(latestScore)}
               >
                 <div className="text-[0.85rem] leading-none font-bold" style={getScoreValueStyle(latestScore)}>
-                  {formatPercent(latestScore, 1)}
+                  {formatPercent(latestScore, 0)}
                 </div>
               </div>
             ) : null;
@@ -829,6 +829,9 @@ export default function Benchmarks({ data }: { data: BenchmarksTabData }) {
               )
             ) : (
               <div>
+                <p className="text-sm text-muted mb-4 px-1">
+                  Small smoke checks (5 to 100 samples per eval). Not enough to rank engines or models.
+                </p>
                 {qualityEvals.length === 0 ? (
                   <div className="p-8 text-center border border-white/10 rounded-2xl bg-white/[0.02]">
                     <p className="text-muted">No score-based benchmark evals found in this window.</p>

@@ -36,10 +36,14 @@ export function summarizeBenchmarkRun(
   },
 ): {
   score: number | null;
+  numSamples: number | null;
+  correctCount: number | null;
   throughput: number | null;
   ttftMs: number | null;
 } {
   const scoreValues: number[] = [];
+  const sampleValues: number[] = [];
+  const correctValues: number[] = [];
   const throughputValues: number[] = [];
   const ttftValues: number[] = [];
 
@@ -67,6 +71,12 @@ export function summarizeBenchmarkRun(
 
     if (score !== null) {
       scoreValues.push(score);
+      const ns = firstMetricNumber(aggregate.metrics, ["num_samples", "total_tasks", "applicable_tasks"]);
+      if (ns !== null && ns > 0) {
+        sampleValues.push(ns);
+        const cc = firstMetricNumber(aggregate.metrics, ["correct", "passed_cases"]);
+        correctValues.push(cc !== null ? cc : Math.round((score / 100) * ns));
+      }
     }
 
     if (throughput !== null) {
@@ -82,6 +92,8 @@ export function summarizeBenchmarkRun(
 
   return {
     score: average(scoreValues),
+    numSamples: sampleValues.length > 0 ? Math.round(sampleValues.reduce((a, b) => a + b, 0) / sampleValues.length) : null,
+    correctCount: correctValues.length > 0 ? Math.round(correctValues.reduce((a, b) => a + b, 0) / correctValues.length) : null,
     throughput: average(throughputValues),
     ttftMs: average(ttftValues),
   };

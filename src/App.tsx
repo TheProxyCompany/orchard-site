@@ -44,7 +44,7 @@ const VALUE_PROPS = [
     label: "On-premise ready",
     title: "A practical path for sensitive deployments",
     body:
-      "Orchard is built for teams that need local AI near private data, internal systems, regulated workflows, or customer-owned hardware.",
+      "Orchard is built for teams that need local inference near private data, internal systems, regulated workflows, or customer-owned hardware.",
   },
   {
     label: "Production serving",
@@ -64,7 +64,7 @@ const DIFFERENTIATORS = [
   {
     title: "Custom Apple Silicon kernels",
     body:
-      "Orchard uses custom Metal kernels and a local runtime tuned for Apple GPUs, so private inference can stay fast enough for interactive products and high-throughput jobs.",
+      "Orchard uses custom Metal kernels and a local runtime tuned for Apple GPUs, so private inference stays responsive for interactive products and concurrent workloads.",
   },
   {
     title: "Continuous batching",
@@ -77,7 +77,7 @@ const DIFFERENTIATORS = [
       "Text, vision, and specialist models can stay available together, which matters when one product workflow needs several model capabilities.",
   },
   {
-    title: "Improved structured output",
+    title: "Structured output",
     body:
       "JSON schema and state-constrained generation help local models return data that applications can validate and act on.",
   },
@@ -177,7 +177,7 @@ export default function App({ snapshot }: { snapshot?: string }) {
           <h1 id="hero-heading">Orchard</h1>
           <p className="tagline">Every Apple needs an Orchard.</p>
           <p className="lede">
-            Private, on-premise inference for teams that need useful local AI without
+            Private, on-premise inference for teams that need fast local models without
             moving sensitive data into a hosted model API. Orchard pairs custom Apple
             Silicon kernels with production serving features for structured,
             tool-using, multimodal applications.
@@ -262,7 +262,7 @@ export default function App({ snapshot }: { snapshot?: string }) {
         <section className="section use-case-section" aria-labelledby="use-case-heading">
           <div className="section-heading">
             <p className="eyebrow">Where it fits</p>
-            <h2 id="use-case-heading">For teams that need local AI to be operational</h2>
+            <h2 id="use-case-heading">For teams that need local inference in production</h2>
             <p>
               Orchard is strongest when privacy, latency, throughput, and application
               contracts all matter at the same time.
@@ -283,6 +283,7 @@ export default function App({ snapshot }: { snapshot?: string }) {
           <div className="section-heading">
             <p className="eyebrow">Public benchmark feed</p>
             <h2 id="benchmark-intro-heading">Performance claims should be inspectable</h2>
+            <p>Current feed rows reflect single-request (batch size 1) nightly CI smoke checks and small 5-to-100-sample accuracy checks. Small test: not enough to rank engines or models.</p>
             <p>
               The charts below come from captured benchmark runs. Device filters keep
               engine comparisons honest, and stable PIE release markers make regressions
