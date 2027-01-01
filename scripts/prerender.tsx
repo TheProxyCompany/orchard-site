@@ -56,14 +56,14 @@ const tables = [
   { caption: "Single-request smoke checks: mean at batch size 1, prompts up to 512 tokens",
     headers: ["Device", "Model", "Engine", "Decode (tokens/s)", "Time to first token (ms)", "Measured on"],
     rows: [...performance.values()].sort((a, b) => a.join().localeCompare(b.join())) },
-  { caption: "Accuracy and structured output smoke checks (small test: 50 questions per accuracy run, 100 samples on JSONSchemaBench; not enough to rank engines or models)",
+  { caption: "Accuracy and structured output smoke checks (small test: 5 to 100 samples per eval; not enough to rank engines or models)",
     headers: ["Evaluation", "Model", "Source", "Result", "Reference"],
     rows: quality },
 ].filter(table => table.rows.length);
 const releases = `Stable PIE releases: ${releaseMarkers.map(marker => marker.label).join(", ")}`;
 const snapshot = render(<>
   <p>Snapshot: <time dateTime={timestamp}>{timestamp}</time> · <a href={feed}>Benchmark source</a></p>
-  <p>Small test. Current rows reflect single-request (batch size 1) nightly CI smoke checks (50 questions per accuracy run; 100 samples on JSONSchemaBench, 2026-12-19) and are not enough to rank engines or models.</p>
+  <p>Small test. Current rows reflect single-request (batch size 1) nightly CI smoke checks (5 to 100 samples per eval) and are not enough to rank engines or models.</p>
   {releaseMarkers.length > 0 && <p>{releases}</p>}
   {tables.map(({ caption, headers, rows }) => <div style={{ overflowX: "auto" }}>
     <table><caption>{caption}</caption>
@@ -94,7 +94,7 @@ await writeFile("dist/llms.txt", [
   "> Local C++ and Metal inference engine by The Proxy Company, with open-source Apache-2.0 Python (`pypi:orchard`, `TheProxyCompany/orchard-py`), Rust (`orchard-rs`), and Swift (`orchard-swift`) client SDKs.",
   "https://orchard.md/",
   `Snapshot: ${timestamp}`,
-  "Note: Small test. Current rows reflect single-request (batch size 1) nightly CI smoke checks (50 questions per accuracy run; 100 samples on JSONSchemaBench, 2026-12-19) and are not enough to rank engines or models.",
+  "Note: Small test. Current rows reflect single-request (batch size 1) nightly CI smoke checks (5 to 100 samples per eval) and are not enough to rank engines or models.",
   feed,
   releaseMarkers.length ? releases : null,
   ...tables.map(t => `## ${t.caption}\n\n${markdownTable(t.headers, t.rows)}`),
