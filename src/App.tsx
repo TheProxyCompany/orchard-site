@@ -64,7 +64,7 @@ const DIFFERENTIATORS = [
   {
     title: "Custom Apple Silicon kernels",
     body:
-      "Orchard uses custom Metal kernels and a local runtime tuned for local GPUs, so private inference stays responsive for interactive products and concurrent workloads.",
+      "Orchard uses custom Metal kernels and a local runtime tuned for Apple GPUs, so private inference stays responsive for interactive products and concurrent workloads.",
   },
   {
     title: "Continuous batching",
