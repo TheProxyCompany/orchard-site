@@ -174,7 +174,7 @@ export default function App({ snapshot }: { snapshot?: string }) {
         <div className="hero-shade" />
         <div className="hero-copy">
           <p className="eyebrow">Local inference for Apple Silicon</p>
-          <h1 id="hero-heading">Orchard by The Proxy Company</h1>
+          <h1 id="hero-heading">Orchard</h1>
           <p className="tagline">Every Apple needs an Orchard.</p>
           <p className="lede">
             Private, on-premise inference for teams that need fast local models without
